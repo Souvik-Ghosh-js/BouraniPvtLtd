@@ -1,0 +1,38 @@
+{
+  "name": "bourani-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bourani Pvt. Ltd. — Warehouse management & franchise POS billing API",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "dev:local": "cross-env DB_MODE=local node --watch src/server.js",
+    "start:local": "cross-env DB_MODE=local node src/server.js",
+    "migrate": "node db/migrate.js",
+    "seed": "node db/seed.js",
+    "seed:demo": "node db/seed-demo.js",
+    "seed:demo:local": "cross-env DB_MODE=local node db/seed-demo.js",
+    "local:reset": "node -e \"require('fs').rmSync('local-data',{recursive:true,force:true});console.log('local-data removed')\""
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "compression": "^1.7.4",
+    "cors": "^2.8.5",
+    "cross-env": "^10.1.0",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "express-rate-limit": "^7.4.1",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "mysql-memory-server": "^1.18.0",
+    "mysql2": "^3.11.4",
+    "pdfkit": "^0.15.1",
+    "zod": "^3.23.8"
+  }
+}
