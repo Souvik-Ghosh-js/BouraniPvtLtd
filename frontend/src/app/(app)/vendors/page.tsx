@@ -3,9 +3,11 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Factory, Plus, Search, Pencil, Phone } from 'lucide-react';
+import { startProgress } from '@/components/TopProgress';
+import { FilterBar, Refreshing, staleCls } from '@/components/insights/common';
 import RoleGate from '@/components/RoleGate';
 import VendorFormModal from '@/components/admin/VendorFormModal';
-import { Badge, Button, Card, EmptyState, ErrorBox, Input, LoadingBlock, PageHeader, Table, TBody, Td, Th, THead, Toggle, Tr } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, ErrorBox, Input, PageHeader, Table, TableSkeleton, TBody, Td, Th, THead, Toggle, Tr } from '@/components/ui';
 import { useApi } from '@/lib/hooks';
 import { num } from '@/lib/format';
 import type { Vendor } from '@/lib/types';
@@ -32,14 +34,18 @@ function VendorsInner() {
     return () => clearTimeout(t);
   }, [q]);
 
-  const { data, error, isLoading, mutate } = useApi<VendorRow[]>('/vendors', { q: dq || undefined, include_inactive: inactive ? 1 : undefined });
+  const { data, error, isLoading, isValidating, mutate } = useApi<VendorRow[]>('/vendors', { q: dq || undefined, include_inactive: inactive ? 1 : undefined });
 
   const totalStock = (data ?? []).reduce((a, v) => a + Number(v.in_stock || 0), 0);
+  const stale = isLoading && !!data;
+  const openVendor = (id: number) => {
+    startProgress();
+    router.push(`/vendors/${id}`);
+  };
 
   return (
     <div>
       <PageHeader
-        icon={<Factory className="h-5 w-5" />}
         title="Vendors"
         subtitle="Suppliers, their exchange windows and the stock still on hand from each"
         actions={
@@ -49,29 +55,30 @@ function VendorsInner() {
         }
       />
 
-      <Card padded={false}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-          <div className="relative w-full max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, code, phone, GSTIN…" className="pl-9" />
-          </div>
-          <div className="flex items-center gap-4">
-            {data && (
-              <span className="text-sm text-slate-500">
-                {data.length} vendors · <span className="font-medium text-slate-700">{num(totalStock)}</span> pieces in stock
-              </span>
-            )}
-            <Toggle checked={inactive} onChange={setInactive} label="Include inactive" />
-          </div>
+      <FilterBar actions={<Toggle checked={inactive} onChange={setInactive} label="Include inactive" />}>
+        <div className="relative w-full max-w-sm">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, code, phone, GSTIN…" className="pl-9" />
         </div>
+      </FilterBar>
 
-        {error ? (
+      <Card padded={false}>
+        {data && data.length > 0 && (
+          <div className="flex items-center gap-2 border-b border-slate-200 px-5 py-3 text-[13px] text-slate-500">
+            <span>
+              <b className="font-semibold text-slate-900">{data.length}</b> vendors · <b className="font-semibold text-slate-900">{num(totalStock)}</b> pieces in stock
+            </span>
+            <Refreshing show={isValidating} />
+          </div>
+        )}
+
+        {error && !data ? (
           <div className="p-5">
             <ErrorBox error={error} onRetry={() => mutate()} />
           </div>
-        ) : isLoading && !data ? (
-          <LoadingBlock />
-        ) : !data?.length ? (
+        ) : !data ? (
+          <TableSkeleton rows={8} cols={8} />
+        ) : !data.length ? (
           <EmptyState
             icon={<Factory className="h-6 w-6" />}
             title={dq ? 'No vendors match your search' : 'No vendors yet'}
@@ -85,7 +92,7 @@ function VendorsInner() {
             }
           />
         ) : (
-          <Table>
+          <Table className={staleCls(stale)}>
             <THead>
               <tr>
                 <Th>Code</Th>
@@ -101,10 +108,10 @@ function VendorsInner() {
             </THead>
             <TBody>
               {data.map((v) => (
-                <Tr key={v.id} onClick={() => router.push(`/vendors/${v.id}`)} className={!v.is_active ? 'opacity-60' : undefined}>
+                <Tr key={v.id} onClick={() => openVendor(v.id)} className={!v.is_active ? 'opacity-60' : undefined}>
                   <Td className="font-mono text-xs text-slate-500">{v.code}</Td>
                   <Td>
-                    <div className="font-medium text-slate-900">{v.name}</div>
+                    <div className="font-semibold text-slate-900">{v.name}</div>
                     {v.city && <div className="text-xs text-slate-500">{v.city}</div>}
                   </Td>
                   <Td>

@@ -41,7 +41,23 @@ export default function PrintInvoicePage() {
   }, [sale]);
 
   if (error) return <div className="p-6 text-center text-sm text-red-600">{error}</div>;
-  if (!sale) return <div className="p-6 text-center text-sm text-slate-500">Loading invoice…</div>;
+  if (!sale)
+    return (
+      <div className="min-h-screen bg-slate-100 py-6" role="status" aria-label="Loading invoice">
+        <div className="mx-auto w-[80mm] space-y-2.5 rounded-sm bg-white px-[4mm] py-[5mm] shadow-lift">
+          <div className="skeleton mx-auto h-4 w-40" />
+          <div className="skeleton mx-auto h-3 w-28" />
+          <div className="skeleton mx-auto mb-4 h-3 w-48" />
+          {Array.from({ length: 9 }).map((_, i) => (
+            <div key={i} className="flex justify-between gap-4">
+              <div className="skeleton h-3 w-1/2" />
+              <div className="skeleton h-3 w-1/5" />
+            </div>
+          ))}
+          <div className="skeleton mx-auto mt-4 h-10 w-44" />
+        </div>
+      </div>
+    );
 
   const c = sale.company ?? {};
   const loc = sale.location;
@@ -50,15 +66,15 @@ export default function PrintInvoicePage() {
     <div className="min-h-screen bg-slate-100 py-6 print:bg-white print:py-0">
       <style>{PRINT_CSS}</style>
       <div className="no-print mx-auto mb-4 flex w-[80mm] gap-2">
-        <button onClick={() => window.print()} className="flex-1 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">
+        <button onClick={() => window.print()} className="flex-1 rounded-full bg-brand-700 px-4 py-2 text-[13px] font-semibold text-white shadow-brand transition hover:bg-brand-800 active:scale-[0.97]">
           Print receipt
         </button>
-        <button onClick={() => window.close()} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+        <button onClick={() => window.close()} className="rounded-full border-[1.5px] border-slate-200 bg-white px-4 py-2 text-[13px] font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-[0.97]">
           Close
         </button>
       </div>
 
-      <div className="receipt mx-auto w-[80mm] bg-white px-[4mm] py-[5mm] text-[11px] leading-snug shadow-lg">
+      <div className="receipt mx-auto w-[80mm] bg-white px-[4mm] py-[5mm] text-[11px] leading-snug shadow-lift">
         <div className="text-center">
           <div className="text-[16px] font-bold uppercase tracking-wide">{c.company_name || 'Bourani Pvt. Ltd.'}</div>
           {loc?.name && <div className="text-[12px] font-semibold">{loc.name}</div>}

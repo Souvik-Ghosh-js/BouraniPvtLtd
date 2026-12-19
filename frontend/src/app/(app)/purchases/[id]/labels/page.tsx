@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import { Printer, Star, Tags } from 'lucide-react';
+import { Printer, Star } from 'lucide-react';
 import { Suspense, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import Barcode from '@/components/Barcode';
 import RoleGate from '@/components/RoleGate';
-import { Button, Card, cn, EmptyState, ErrorBox, Input, LoadingBlock, PageHeader, Tabs } from '@/components/ui';
+import { Button, Card, cn, EmptyState, ErrorBox, Input, PageHeader, Skeleton, Tabs } from '@/components/ui';
 import { BackLink } from '@/components/ops/shared';
 import type { LabelRow, LabelsResponse } from '@/components/ops/types';
 import { api, errMsg } from '@/lib/api';
@@ -43,7 +43,7 @@ const COMMON_CSS = `
 export default function LabelsPage() {
   return (
     <RoleGate roles={['ADMIN', 'WAREHOUSE']}>
-      <Suspense fallback={<LoadingBlock />}>
+      <Suspense fallback={<LabelSheetSkeleton layout="a4" />}>
         <Labels />
       </Suspense>
     </RoleGate>
@@ -53,21 +53,26 @@ export default function LabelsPage() {
 function Labels() {
   const { id } = useParams<{ id: string }>();
   const lineId = useSearchParams().get('line_id') || undefined;
-  const { data, error, isLoading, mutate } = useApi<LabelsResponse>(id ? `/purchases/${id}/labels` : null, { line_id: lineId }, { revalidateOnFocus: false });
+  const { data, error, mutate } = useApi<LabelsResponse>(id ? `/purchases/${id}/labels` : null, { line_id: lineId }, { revalidateOnFocus: false });
   const [layout, setLayout] = useState<Layout>('a4');
   const [skip, setSkip] = useState(0);
   const [onlyHighlight, setOnlyHighlight] = useState(false);
+  const [marking, setMarking] = useState(false);
 
   const labels = useMemo(() => (data?.labels ?? []).filter((l) => !onlyHighlight || l.is_highlight), [data, onlyHighlight]);
   const hlCount = (data?.labels ?? []).filter((l) => l.is_highlight).length;
 
   const print = async () => {
+    if (marking) return;
     window.print();
+    setMarking(true);
     try {
       await api.post(`/purchases/${id}/labels/printed`, { item_ids: labels.map((l) => l.item_id) });
       toast.success(`${num(labels.length)} labels marked as printed`);
     } catch (e) {
       toast.error(errMsg(e));
+    } finally {
+      setMarking(false);
     }
   };
 
@@ -79,14 +84,13 @@ function Labels() {
         <PageHeader
           title="Barcode labels"
           subtitle={lineId ? 'Labels for one purchase line' : 'All labels for this purchase'}
-          icon={<Tags className="h-5 w-5" />}
           actions={
-            <Button size="lg" icon={<Printer className="h-5 w-5" />} onClick={print} disabled={!labels.length}>
+            <Button size="lg" icon={<Printer className="h-5 w-5" />} onClick={print} loading={marking} disabled={!labels.length}>
               Print {num(labels.length)} labels
             </Button>
           }
         />
-        <Card className="mb-4 flex flex-wrap items-center gap-4">
+        <Card className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3 !py-4">
           <Tabs<Layout>
             value={layout}
             onChange={setLayout}
@@ -96,24 +100,24 @@ function Labels() {
             ]}
           />
           {layout === 'a4' && (
-            <label className="flex items-center gap-2 text-sm text-slate-600">
+            <label className="flex items-center gap-2 text-[13px] text-slate-600">
               Skip first
               <Input type="number" min={0} max={20} value={skip || ''} placeholder="0" onChange={(e) => setSkip(Math.max(0, Math.min(20, Number(e.target.value) || 0)))} className="h-8 w-16" />
               positions <span className="text-xs text-slate-400">(partly used sheet)</span>
             </label>
           )}
           {hlCount > 0 && hlCount < (data?.labels.length ?? 0) && (
-            <label className="flex items-center gap-2 text-sm text-slate-600">
+            <label className="flex cursor-pointer items-center gap-2 rounded-full bg-gold-50 px-3 py-1.5 text-[13px] font-medium text-gold-800 ring-1 ring-gold-200">
               <input type="checkbox" checked={onlyHighlight} onChange={(e) => setOnlyHighlight(e.target.checked)} className="h-4 w-4 rounded border-slate-300 text-brand-600" />
               Only ₹650 labels ({hlCount})
             </label>
           )}
           {lineId && (
-            <Link href={`/purchases/${id}/labels`} className="text-sm font-semibold text-brand-700 hover:underline">
+            <Link href={`/purchases/${id}/labels`} className="text-[13px] font-semibold text-brand-700 hover:underline">
               Show all lines
             </Link>
           )}
-          <p className="w-full text-xs text-slate-500">
+          <p className="w-full border-t border-slate-100 pt-3 text-xs text-slate-500">
             Tip: in the print dialog set <b>Scale 100%</b> / &quot;Actual size&quot; and margins &quot;Default&quot;. The big <b>#serial</b> on each label lets staff bill or dispatch by typing it when no scanner is available.
           </p>
         </Card>
@@ -121,8 +125,8 @@ function Labels() {
 
       {error ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
-      ) : isLoading || !data ? (
-        <LoadingBlock />
+      ) : !data ? (
+        <LabelSheetSkeleton layout={layout} />
       ) : !labels.length ? (
         <EmptyState title="No labels" description="No pieces found for this purchase / line." />
       ) : (
@@ -136,6 +140,23 @@ function Labels() {
           {labels.map((l) => (layout === 'a4' ? <A4Label key={l.item_id} l={l} /> : <RollLabel key={l.item_id} l={l} />))}
         </div>
       )}
+    </div>
+  );
+}
+
+function LabelSheetSkeleton({ layout }: { layout: Layout }) {
+  return (
+    <div
+      className={cn(
+        'no-print mx-auto animate-fade rounded-lg border border-slate-200 bg-white p-[7mm]',
+        layout === 'a4' ? 'grid w-[210mm] max-w-full grid-cols-[repeat(3,63.5mm)] justify-center gap-x-[2.5mm] gap-y-[2mm]' : 'flex w-fit max-w-full flex-wrap justify-center gap-[3mm]',
+      )}
+      role="status"
+      aria-label="Loading labels"
+    >
+      {Array.from({ length: layout === 'a4' ? 12 : 8 }).map((_, i) => (
+        <Skeleton key={i} className={layout === 'a4' ? 'h-[38.1mm] w-[63.5mm]' : 'h-[25mm] w-[50mm]'} />
+      ))}
     </div>
   );
 }

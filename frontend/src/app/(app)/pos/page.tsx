@@ -1,16 +1,17 @@
 'use client';
 
 import {
-  Banknote, CheckCircle2, CreditCard, Download, Keyboard, Layers, MessageCircle, Plus, Printer, Receipt, RotateCcw,
-  ShoppingCart, Smartphone, Split, Star, Store, TicketPercent, Trash2, User as UserIcon, X,
+  BadgePercent, Banknote, Check, CheckCircle2, CreditCard, Download, Keyboard, Layers, MessageCircle, Plus, Printer, Receipt, RotateCcw,
+  ShoppingCart, Smartphone, Split, Star, Store, TicketPercent, Trash2, User as UserIcon, Wallet, X, Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import RoleGate from '@/components/RoleGate';
 import ScanInput from '@/components/ScanInput';
 import SlabPicker from '@/components/SlabPicker';
 import LocationSelect from '@/components/LocationSelect';
-import { Badge, Button, Card, cn, EmptyState, Input, Modal, PageHeader, SlabChip, Spinner } from '@/components/ui';
+import { Badge, Button, Card, cn, EmptyState, Input, Modal, Skeleton, SlabChip, Spinner, Td, Th } from '@/components/ui';
+import { SectionLabel } from '@/components/ops/shared';
 import type { SaleDetail, StockSummary } from '@/components/ops/types';
 import { round2, slabSort, summarizeBySlab, toastErr } from '@/components/ops/utils';
 import { api, errMsg, openAuthedFile } from '@/lib/api';
@@ -75,6 +76,7 @@ function Pos() {
   const [scanKey, setScanKey] = useState(0);
   const [waLink, setWaLink] = useState<string | null>(null);
   const [waBusy, setWaBusy] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   /* ---------------------------------------------------------------- derived */
   const gross = useMemo(() => round2(cart.reduce((a, c) => a + Number(c.mrp), 0)), [cart]);
@@ -297,34 +299,49 @@ function Pos() {
     }
   };
 
+  const openPdf = async (saleId: number) => {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    try {
+      await openAuthedFile(`/sales/${saleId}/pdf`);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const settled = Math.abs(remaining) < 0.01;
+
   /* ---------------------------------------------------------------- render */
   return (
-    <div className="flex flex-col lg:h-[calc(100vh-8rem)]">
-      <PageHeader
-        title="POS Billing"
-        subtitle={
-          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div className={cn('flex flex-col lg:h-[calc(100dvh-7rem)] lg:pb-0', locationId && 'pb-24')}>
+      {/* header */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[clamp(1.35rem,2.4vw,1.7rem)] font-extrabold tracking-[-0.02em] text-slate-900">POS Billing</h1>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
             <span>Scan, tap a price tile, or add by slab</span>
             <span className="hidden items-center gap-1 text-xs text-slate-400 md:inline-flex">
-              <Keyboard className="h-3.5 w-3.5" /> <kbd className="rounded border border-slate-300 bg-white px-1 font-mono">F9</kbd> /
-              <kbd className="rounded border border-slate-300 bg-white px-1 font-mono">Ctrl+Enter</kbd> complete sale
+              <Keyboard className="h-3.5 w-3.5" /> <Kbd>F9</Kbd> / <Kbd>Ctrl+Enter</Kbd> complete sale
             </span>
+          </p>
+        </div>
+        {isStore ? (
+          <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-[13px] font-semibold text-slate-700 shadow-card">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+            </span>
+            <Store className="h-3.5 w-3.5 text-slate-400" /> {user?.location_name || 'My store'}
           </span>
-        }
-        icon={<ShoppingCart className="h-5 w-5" />}
-        actions={
-          isStore ? (
-            <Badge tone="brand" className="px-3 py-1 text-sm">
-              <Store className="h-3.5 w-3.5" /> {user?.location_name || 'My store'}
-            </Badge>
-          ) : (
-            <div className="flex items-center gap-2">
-              <Store className="h-4 w-4 text-slate-400" />
-              <LocationSelect value={adminLoc} onChange={changeLocation} types={['COMPANY_STORE', 'FRANCHISE', 'WHOLESALE']} allLabel="Select billing store…" className="w-64" />
-            </div>
-          )
-        }
-      />
+        ) : (
+          <div className="flex items-center gap-2">
+            <Store className="h-4 w-4 text-slate-400" />
+            <LocationSelect value={adminLoc} onChange={changeLocation} types={['COMPANY_STORE', 'FRANCHISE', 'WHOLESALE']} allLabel="Select billing store…" className="w-64" />
+          </div>
+        )}
+      </div>
 
       {!locationId ? (
         <Card>
@@ -335,31 +352,34 @@ function Pos() {
           />
         </Card>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_440px]">
+        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
           {/* ------------------------------------------------ LEFT */}
           <div className="flex min-h-0 flex-col gap-4">
-            <Card className="space-y-4">
+            <Card className="relative z-20 space-y-4 !overflow-visible">
               <ScanInput key={scanKey} onScan={onScan} searchParams={{ location_id: locationId }} disabled={!!done} />
-              <p className="-mt-2 text-xs text-slate-500">
-                Scanner or keyboard: type the full barcode or the <b>serial no. printed on the tag</b> (e.g. <span className="font-mono">#1234</span>) and press Enter. No scanner / tag missing? Tap a price tile below.
+              <p className="-mt-1.5 text-xs leading-relaxed text-slate-500">
+                Scanner or keyboard: type the full barcode or the <b className="font-semibold text-slate-700">serial no. printed on the tag</b> (e.g. <span className="font-mono">#1234</span>) and press Enter. No scanner / tag missing? Tap a price tile below.
               </p>
               <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Quick add · oldest piece first</span>
-                  <Button size="sm" variant="outline" icon={<Layers className="h-4 w-4" />} onClick={() => setPickerOpen(true)}>
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <SectionLabel icon={<Zap />}>Quick add · oldest piece first</SectionLabel>
+                  <Button size="sm" variant="secondary" icon={<Layers className="h-3.5 w-3.5" />} onClick={() => setPickerOpen(true)}>
                     Add by slab qty
                   </Button>
                 </div>
                 {stockLoading ? (
-                  <div className="flex h-16 items-center justify-center">
-                    <Spinner />
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-2">
+                    {Array.from({ length: 7 }).map((_, i) => (
+                      <Skeleton key={i} className={cn('h-[62px] rounded-xl', i === 0 && 'col-span-2')} />
+                    ))}
                   </div>
                 ) : tiles.length === 0 ? (
-                  <p className="rounded-lg bg-slate-50 px-3 py-4 text-center text-sm text-slate-500">No stock at this store.</p>
+                  <p className="rounded-xl border border-dashed border-slate-200 px-3 py-4 text-center text-[13px] text-slate-500">No stock at this store.</p>
                 ) : (
-                  <div className="flex max-h-44 flex-wrap gap-2 overflow-y-auto pb-1">
+                  <div className="grid max-h-[148px] grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-2 overflow-y-auto p-0.5">
                     {tiles.map((t) => {
                       const disabled = t.avail <= 0 || picking !== null;
+                      const low = t.avail > 0 && t.avail <= 3;
                       return (
                         <button
                           key={t.price_slab_id}
@@ -367,16 +387,17 @@ function Pos() {
                           disabled={disabled}
                           title={`${t.slab_label} — ${t.avail} available`}
                           className={cn(
-                            'relative flex flex-col items-start justify-center rounded-xl border text-left transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40',
+                            'relative flex h-[62px] flex-col items-start justify-center rounded-xl border px-3 text-left transition-all duration-150 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:translate-y-0',
                             t.is_highlight
-                              ? 'h-[72px] min-w-[132px] border-2 border-gold-500 bg-gradient-to-br from-gold-200 via-gold-300 to-gold-400 px-4 text-gold-900 shadow-md hover:from-gold-100 hover:to-gold-300'
-                              : 'h-[60px] min-w-[96px] border-slate-200 bg-white px-3 text-slate-800 hover:border-brand-300 hover:bg-brand-50',
+                              ? 'col-span-2 border-gold-400 bg-gradient-to-br from-gold-100 via-gold-200 to-gold-300 px-4 text-gold-900 shadow-[0_2px_10px_rgb(232_181_46/0.28)] hover:-translate-y-px hover:shadow-[0_6px_18px_rgb(232_181_46/0.38)]'
+                              : 'border-slate-200 bg-white text-slate-800 hover:-translate-y-px hover:border-brand-300 hover:shadow-lift',
+                            picking === t.price_slab_id && 'opacity-100',
                           )}
                         >
-                          <span className={cn('flex items-center gap-1 font-bold tabular-nums leading-none', t.is_highlight ? 'text-2xl' : 'text-lg')}>
+                          <span className={cn('flex items-center gap-1 font-extrabold leading-none tracking-[-0.02em] tabular-nums', t.is_highlight ? 'text-[1.4rem]' : 'text-[1.05rem]')}>
                             {t.is_highlight && <Star className="h-4 w-4" fill="currentColor" />}₹{t.price.toLocaleString('en-IN')}
                           </span>
-                          <span className={cn('mt-1 text-[11px] font-medium', t.is_highlight ? 'text-gold-800' : 'text-slate-500')}>
+                          <span className={cn('mt-1 truncate text-[11px] font-medium', t.is_highlight ? 'text-gold-800' : low ? 'text-amber-700' : 'text-slate-500')}>
                             {t.category_name} · {t.avail} left
                           </span>
                           {picking === t.price_slab_id && <Spinner className="absolute right-2 top-2 h-4 w-4" />}
@@ -388,10 +409,10 @@ function Pos() {
               </div>
             </Card>
 
-            <Card padded={false} className="flex min-h-[280px] flex-1 flex-col overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+            <Card padded={false} className="flex min-h-[280px] flex-1 flex-col">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3">
                 <div className="flex items-center gap-2">
-                  <h3 className="font-semibold text-slate-900">Bill items</h3>
+                  <h3 className="text-[14.5px] font-bold text-slate-900">Bill items</h3>
                   <Badge tone="brand">{cart.length}</Badge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -409,32 +430,32 @@ function Pos() {
                 {cart.length === 0 ? (
                   <EmptyState icon={<ShoppingCart className="h-6 w-6" />} title="Bill is empty" description="Scan a tag, type the serial number, or tap a price tile to add pieces." />
                 ) : (
-                  <table className="min-w-full text-sm">
-                    <thead className="sticky top-0 z-10 bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                  <table className="min-w-full border-collapse text-sm">
+                    <thead className="sticky top-0 z-10 bg-[#f8f7f5]">
                       <tr>
-                        <th className="w-10 px-4 py-2 text-left font-semibold">#</th>
-                        <th className="px-4 py-2 text-left font-semibold">Serial</th>
-                        <th className="hidden px-4 py-2 text-left font-semibold sm:table-cell">Barcode</th>
-                        <th className="px-4 py-2 text-left font-semibold">Slab</th>
-                        <th className="px-4 py-2 text-right font-semibold">Price</th>
-                        <th className="w-12 px-2 py-2" />
+                        <Th className="w-12">#</Th>
+                        <Th>Serial</Th>
+                        <Th className="hidden sm:table-cell">Barcode</Th>
+                        <Th>Slab</Th>
+                        <Th align="right">Price</Th>
+                        <Th className="w-12" />
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="[&>tr:last-child>td]:border-b-0">
                       {cart.map((it, i) => (
-                        <tr key={it.id} className={cn('transition-colors', i === 0 && 'bg-emerald-50/60')}>
-                          <td className="px-4 py-2.5 text-xs tabular-nums text-slate-400">{cart.length - i}</td>
-                          <td className="px-4 py-2.5 font-mono text-base font-bold text-slate-900">#{it.serial}</td>
-                          <td className="hidden px-4 py-2.5 font-mono text-xs text-slate-500 sm:table-cell">{it.barcode}</td>
-                          <td className="px-4 py-2.5">
+                        <tr key={it.id} className={cn('animate-fade transition-colors hover:bg-slate-50/70', i === 0 && 'bg-emerald-50/60 hover:bg-emerald-50/60')}>
+                          <Td className="text-xs text-slate-400 tabular-nums">{cart.length - i}</Td>
+                          <Td className="font-mono text-[15px] font-bold text-slate-900">#{it.serial}</Td>
+                          <Td className="hidden font-mono text-xs text-slate-500 sm:table-cell">{it.barcode}</Td>
+                          <Td>
                             <SlabChip size="sm" label={it.slab_label} price={it.mrp} highlight={it.is_highlight} />
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{inr(it.mrp)}</td>
-                          <td className="px-2 py-2.5 text-right">
-                            <button onClick={() => removeItem(it.id)} className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove #${it.serial}`}>
+                          </Td>
+                          <Td align="right" className="font-semibold text-slate-900">{inr(it.mrp)}</Td>
+                          <Td align="right" className="px-2">
+                            <button onClick={() => removeItem(it.id)} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600" aria-label={`Remove #${it.serial}`}>
                               <Trash2 className="h-4 w-4" />
                             </button>
-                          </td>
+                          </Td>
                         </tr>
                       ))}
                     </tbody>
@@ -444,14 +465,20 @@ function Pos() {
             </Card>
           </div>
 
-          {/* ------------------------------------------------ RIGHT */}
-          <Card padded={false} className="flex min-h-0 flex-col overflow-hidden">
+          {/* ------------------------------------------------ RIGHT: bill panel */}
+          <Card padded={false} className="flex min-h-0 flex-col">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+              <h3 className="flex items-center gap-2 text-[14.5px] font-bold text-slate-900">
+                <Receipt className="h-4 w-4 text-brand-700" /> Bill
+              </h3>
+              <span className="text-xs text-slate-500">
+                {cart.length} item{cart.length === 1 ? '' : 's'}
+              </span>
+            </div>
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
               {/* customer */}
               <section>
-                <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <UserIcon className="h-3.5 w-3.5" /> Customer
-                </h4>
+                <SectionLabel icon={<UserIcon />} className="mb-2">Customer</SectionLabel>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <Input
@@ -471,7 +498,7 @@ function Pos() {
 
               {/* discount */}
               <section>
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Discount (₹)</h4>
+                <SectionLabel icon={<BadgePercent />} className="mb-2">Discount (₹)</SectionLabel>
                 <Input type="number" min={0} max={gross} step="1" value={discountStr} placeholder="0" onChange={(e) => setDiscountStr(e.target.value)} invalid={discountInvalid} className="tabular-nums" />
                 {discountInvalid && <p className="mt-1 text-[11px] text-red-600">Discount must be between ₹0 and the bill amount</p>}
               </section>
@@ -479,25 +506,32 @@ function Pos() {
               {/* payment */}
               <section>
                 <div className="mb-2 flex items-center justify-between">
-                  <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Payment</h4>
-                  <button onClick={toggleSplit} className={cn('inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold', split ? 'bg-brand-100 text-brand-800' : 'text-brand-700 hover:bg-brand-50')}>
+                  <SectionLabel icon={<Wallet />}>Payment</SectionLabel>
+                  <button
+                    onClick={toggleSplit}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors',
+                      split ? 'bg-brand-700/10 text-brand-800' : 'text-brand-700 hover:bg-brand-700/[0.06]',
+                    )}
+                  >
                     <Split className="h-3.5 w-3.5" /> {split ? 'Single payment' : 'Split payment'}
                   </button>
                 </div>
 
                 {!split ? (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <div className="grid grid-cols-3 gap-2">
                       {MODES.map(({ mode: m, label, icon: Icon }) => (
                         <button
                           key={m}
                           onClick={() => setMode(m)}
+                          aria-pressed={mode === m}
                           className={cn(
-                            'flex h-14 flex-col items-center justify-center gap-0.5 rounded-xl border-2 text-sm font-semibold transition',
-                            mode === m ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-slate-200 text-slate-600 hover:border-slate-300',
+                            'flex h-11 items-center justify-center gap-2 rounded-full border-[1.5px] text-[13.5px] font-semibold transition-all duration-150 active:scale-[0.97]',
+                            mode === m ? 'border-brand-700 bg-brand-700 text-white shadow-brand' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50',
                           )}
                         >
-                          <Icon className="h-5 w-5" /> {label}
+                          <Icon className="h-4 w-4" /> {label}
                         </button>
                       ))}
                     </div>
@@ -505,7 +539,7 @@ function Pos() {
                       <div className="flex items-center gap-2">
                         <Input type="number" min={0} value={cashReceived} placeholder="Cash received (optional)" onChange={(e) => setCashReceived(e.target.value)} className="tabular-nums" />
                         {cashChange !== null && (
-                          <div className={cn('whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold', cashChange >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700')}>
+                          <div className={cn('animate-fade whitespace-nowrap rounded-full px-3 py-2 text-[13px] font-semibold tabular-nums', cashChange >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700')}>
                             {cashChange >= 0 ? `Return ${inr(cashChange, true)}` : `Short ${inr(-cashChange, true)}`}
                           </div>
                         )}
@@ -517,28 +551,34 @@ function Pos() {
                 ) : (
                   <div className="space-y-2">
                     {rows.map((r) => (
-                      <div key={r.key} className="rounded-lg border border-slate-200 p-2">
+                      <div key={r.key} className="animate-fade rounded-xl border border-slate-200 p-2.5">
                         <div className="flex items-center gap-2">
-                          <div className="flex rounded-lg bg-slate-100 p-0.5">
+                          <div className="flex shrink-0 rounded-full bg-slate-100 p-0.5">
                             {MODES.map(({ mode: m, label }) => (
-                              <button key={m} onClick={() => updateRow(r.key, { mode: m })} className={cn('rounded-md px-2 py-1 text-xs font-semibold', r.mode === m ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-500')}>
+                              <button
+                                key={m}
+                                onClick={() => updateRow(r.key, { mode: m })}
+                                className={cn('rounded-full px-2.5 py-1 text-xs font-semibold transition-all', r.mode === m ? 'bg-white text-brand-800 shadow-[0_1px_3px_rgb(40_20_25/0.12)]' : 'text-slate-500 hover:text-slate-800')}
+                              >
                                 {label}
                               </button>
                             ))}
                           </div>
                           <Input type="number" min={0} value={r.amount} placeholder="Amount" onChange={(e) => updateRow(r.key, { amount: e.target.value })} className="h-9 tabular-nums" />
-                          <button onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label="Remove payment">
+                          <button onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600" aria-label="Remove payment">
                             <X className="h-4 w-4" />
                           </button>
                         </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          {r.mode !== 'CASH' && <Input value={r.reference} placeholder={r.mode === 'UPI' ? 'UPI ref / UTR' : 'Card ref'} onChange={(e) => updateRow(r.key, { reference: e.target.value })} className="h-8 text-xs" />}
-                          {remaining > 0 && (
-                            <button onClick={() => updateRow(r.key, { amount: String(round2((Number(r.amount) || 0) + remaining)) })} className="ml-auto whitespace-nowrap text-xs font-semibold text-brand-700 hover:underline">
-                              + fill {inr(remaining, true)}
-                            </button>
-                          )}
-                        </div>
+                        {(r.mode !== 'CASH' || remaining > 0) && (
+                          <div className="mt-2 flex items-center gap-2">
+                            {r.mode !== 'CASH' && <Input value={r.reference} placeholder={r.mode === 'UPI' ? 'UPI ref / UTR' : 'Card ref'} onChange={(e) => updateRow(r.key, { reference: e.target.value })} className="h-8 text-xs" />}
+                            {remaining > 0 && (
+                              <button onClick={() => updateRow(r.key, { amount: String(round2((Number(r.amount) || 0) + remaining)) })} className="ml-auto whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-700/[0.06]">
+                                + fill {inr(remaining, true)}
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     ))}
                     <Button size="sm" variant="outline" icon={<Plus className="h-4 w-4" />} onClick={addRow} className="w-full">
@@ -550,19 +590,17 @@ function Pos() {
 
               {/* credit note */}
               <section>
-                <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <TicketPercent className="h-3.5 w-3.5" /> Redeem credit note
-                </h4>
+                <SectionLabel icon={<TicketPercent />} className="mb-2">Redeem credit note</SectionLabel>
                 <div className="flex gap-2">
-                  <Input value={cnCode} placeholder="CN code e.g. CN261219AB12" onChange={(e) => setCnCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && applyCreditNote()} className="font-mono uppercase" />
-                  <Button variant="secondary" onClick={applyCreditNote} loading={cnBusy} disabled={!cnCode.trim() || !cart.length}>
+                  <Input value={cnCode} placeholder="CN code e.g. CN261219AB12" onChange={(e) => setCnCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && !cnBusy && applyCreditNote()} className="font-mono uppercase" />
+                  <Button variant="secondary" onClick={applyCreditNote} loading={cnBusy} disabled={!cnCode.trim() || !cart.length} className="h-10">
                     Apply
                   </Button>
                 </div>
                 {cns.length > 0 && (
                   <ul className="mt-2 space-y-1.5">
                     {cns.map((c) => (
-                      <li key={c.code} className="flex items-center justify-between rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm">
+                      <li key={c.code} className="flex animate-fade items-center justify-between rounded-xl border border-violet-200/70 bg-violet-50 px-3 py-2 text-sm">
                         <div>
                           <div className="font-mono font-semibold text-violet-900">{c.code}</div>
                           <div className="text-[11px] text-violet-700">
@@ -572,7 +610,7 @@ function Pos() {
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="font-semibold tabular-nums text-violet-900">− {inr(c.amount, true)}</span>
-                          <button onClick={() => setCns((x) => x.filter((y) => y.code !== c.code))} className="rounded p-1 text-violet-400 hover:bg-violet-100 hover:text-violet-700" aria-label="Remove credit note">
+                          <button onClick={() => setCns((x) => x.filter((y) => y.code !== c.code))} className="rounded-lg p-1 text-violet-400 transition-colors hover:bg-violet-100 hover:text-violet-700" aria-label="Remove credit note">
                             <X className="h-4 w-4" />
                           </button>
                         </div>
@@ -584,14 +622,10 @@ function Pos() {
             </div>
 
             {/* totals + complete */}
-            <div className="border-t border-slate-200 bg-slate-50/80 p-5">
-              <div className="space-y-1 text-sm">
+            <div className="border-t border-slate-200 bg-[#fcfbfa] p-5">
+              <div className="space-y-1 text-[13.5px]">
                 <div className="flex justify-between text-slate-600">
-                  <span>Items</span>
-                  <span className="font-semibold tabular-nums text-slate-900">{cart.length}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Gross</span>
+                  <span>Gross ({cart.length} pcs)</span>
                   <span className="tabular-nums">{inr(gross, true)}</span>
                 </div>
                 {discount > 0 && (
@@ -607,20 +641,22 @@ function Pos() {
                   </div>
                 )}
               </div>
-              <div className="mt-3 flex items-end justify-between border-t border-dashed border-slate-300 pt-3">
-                <span className="text-sm font-semibold uppercase tracking-wide text-slate-500">Net payable</span>
-                <span className="text-4xl font-bold tabular-nums tracking-tight text-brand-800">{inr(net, true)}</span>
+              <div className="mt-3 flex items-end justify-between gap-3 border-t border-dashed border-slate-300 pt-3">
+                <span className="pb-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Net payable</span>
+                <span key={net} className="animate-scale text-[2.5rem] font-extrabold leading-none tracking-[-0.03em] text-brand-800 tabular-nums">
+                  {inr(net, true)}
+                </span>
               </div>
               {cart.length > 0 && (
                 <div
                   className={cn(
-                    'mt-3 flex items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold',
-                    Math.abs(remaining) < 0.01 ? 'bg-emerald-100 text-emerald-800' : remaining > 0 ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-800',
+                    'mt-3 flex animate-fade items-center justify-between rounded-full px-4 py-2 text-[13px] font-semibold',
+                    settled ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200' : remaining > 0 ? 'bg-[#fdf3e1] text-[#6b4300] ring-1 ring-amber-200' : 'bg-red-50 text-red-800 ring-1 ring-red-200',
                   )}
                 >
-                  <span>{Math.abs(remaining) < 0.01 ? 'Fully paid' : remaining > 0 ? 'Remaining due' : 'Overpaid'}</span>
+                  <span>{settled ? 'Fully paid' : remaining > 0 ? 'Remaining due' : 'Overpaid'}</span>
                   <span className="tabular-nums">
-                    {Math.abs(remaining) < 0.01 ? (
+                    {settled ? (
                       <span className="inline-flex items-center gap-1">
                         <CheckCircle2 className="h-4 w-4" />
                         {payments.map((p) => PAYMENT_LABEL[p.mode]).filter((v, i, a) => a.indexOf(v) === i).join(' + ') || '—'}
@@ -632,11 +668,28 @@ function Pos() {
                 </div>
               )}
               <Button size="xl" variant="success" className="mt-3 w-full" onClick={complete} disabled={!canComplete} loading={busy} icon={<Receipt className="h-5 w-5" />}>
-                Complete Sale
-                <kbd className="ml-1 rounded bg-white/20 px-1.5 py-0.5 font-mono text-xs">F9</kbd>
+                {busy ? 'Completing…' : 'Complete sale'}
+                <kbd className="ml-1 rounded-md bg-white/20 px-1.5 py-0.5 font-mono text-xs">F9</kbd>
               </Button>
             </div>
           </Card>
+        </div>
+      )}
+
+      {/* mobile / tablet quick bar */}
+      {locationId && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/90 px-4 py-3 shadow-[0_-4px_24px_rgb(40_20_25/0.06)] backdrop-blur-xl lg:hidden print:hidden">
+          <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
+                Net · {cart.length} pcs{!settled && cart.length > 0 ? ` · ${remaining > 0 ? 'due' : 'over'} ${inr(Math.abs(remaining), true)}` : ''}
+              </div>
+              <div className="text-[1.6rem] font-extrabold leading-tight tracking-[-0.02em] text-brand-800 tabular-nums">{inr(net, true)}</div>
+            </div>
+            <Button size="lg" variant="success" onClick={complete} disabled={!canComplete} loading={busy} icon={<Receipt className="h-4 w-4" />}>
+              Complete sale
+            </Button>
+          </div>
         </div>
       )}
 
@@ -645,41 +698,50 @@ function Pos() {
       {/* success */}
       <Modal open={!!done} onClose={newSale} size="md">
         {done && (
-          <div className="text-center">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-              <CheckCircle2 className="h-9 w-9" />
+          <div className="py-2 text-center">
+            <div className="mx-auto flex h-16 w-16 animate-scale items-center justify-center rounded-full bg-emerald-500 text-white shadow-[0_8px_24px_rgb(16_185_129/0.35)] ring-8 ring-emerald-50">
+              <Check className="h-8 w-8" strokeWidth={3} />
             </div>
-            <h2 className="mt-4 text-xl font-semibold text-slate-900">Sale completed</h2>
-            <p className="mt-1 font-mono text-sm text-slate-500">{done.sale.invoice_no}</p>
-            <div className="mt-4 text-5xl font-bold tabular-nums tracking-tight text-brand-800">{inr(done.sale.net_amount, true)}</div>
-            <p className="mt-1 text-sm text-slate-500">
+            <h2 className="mt-5 text-lg font-extrabold tracking-[-0.01em] text-slate-900">Sale completed</h2>
+            <span className="mt-1.5 inline-flex rounded-full bg-slate-100 px-3 py-1 font-mono text-xs font-semibold text-slate-600">{done.sale.invoice_no}</span>
+            <div className="mt-4 text-[3rem] font-extrabold leading-none tracking-[-0.03em] text-slate-900 tabular-nums">{inr(done.sale.net_amount, true)}</div>
+            <p className="mt-2 text-[13px] text-slate-500">
               {done.sale.items?.length ?? done.sale.total_qty} item(s)
               {done.sale.customer_name ? ` · ${done.sale.customer_name}` : ''}
               {done.sale.customer_phone ? ` · ${done.sale.customer_phone}` : ''}
             </p>
-            {done.change > 0 && <div className="mx-auto mt-3 inline-block rounded-lg bg-amber-100 px-4 py-2 text-lg font-semibold text-amber-900">Return change: {inr(done.change, true)}</div>}
+            {done.change > 0 && (
+              <div className="mx-auto mt-4 flex max-w-xs animate-fade items-center justify-between gap-4 rounded-xl bg-[#fdf3e1] px-4 py-3 text-[#6b4300]">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em]">Return change</span>
+                <span className="text-xl font-extrabold tabular-nums">{inr(done.change, true)}</span>
+              </div>
+            )}
             <div className="mt-6 grid grid-cols-3 gap-2">
-              <Button variant="outline" size="lg" icon={<Printer className="h-5 w-5" />} onClick={() => window.open(`/print/invoice/${done.sale.id}`, '_blank')}>
+              <Button variant="outline" size="lg" icon={<Printer className="h-4 w-4" />} onClick={() => window.open(`/print/invoice/${done.sale.id}`, '_blank')}>
                 Print
               </Button>
-              <Button variant="outline" size="lg" icon={<MessageCircle className="h-5 w-5 text-emerald-600" />} onClick={sendWhatsApp} loading={waBusy}>
+              <Button variant="outline" size="lg" icon={<MessageCircle className="h-4 w-4 text-emerald-600" />} onClick={sendWhatsApp} loading={waBusy}>
                 WhatsApp
               </Button>
-              <Button variant="outline" size="lg" icon={<Download className="h-5 w-5" />} onClick={() => openAuthedFile(`/sales/${done.sale.id}/pdf`).catch((e) => toast.error(errMsg(e)))}>
+              <Button variant="outline" size="lg" icon={<Download className="h-4 w-4" />} onClick={() => openPdf(done.sale.id)} loading={pdfBusy}>
                 PDF
               </Button>
             </div>
             {waLink && (
-              <a href={waLink} target="_blank" rel="noreferrer" className="mt-2 inline-block text-sm font-semibold text-emerald-700 underline">
+              <a href={waLink} target="_blank" rel="noreferrer" className="mt-3 inline-block text-sm font-semibold text-emerald-700 underline">
                 Open WhatsApp chat
               </a>
             )}
             <Button size="xl" className="mt-3 w-full" onClick={newSale} icon={<ShoppingCart className="h-5 w-5" />}>
-              New sale <span className="text-xs font-normal opacity-70">(Esc)</span>
+              New sale <kbd className="ml-1 rounded-md bg-white/20 px-1.5 py-0.5 font-mono text-xs font-normal">Esc</kbd>
             </Button>
           </div>
         )}
       </Modal>
     </div>
   );
+}
+
+function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="rounded-md border border-slate-200 bg-white px-1.5 py-px font-mono text-[10.5px] font-semibold text-slate-500">{children}</kbd>;
 }

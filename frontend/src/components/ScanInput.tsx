@@ -122,7 +122,7 @@ export default function ScanInput({ onScan, searchParams, placeholder, autoFocus
           autoComplete="off"
           spellCheck={false}
           className={cn(
-            'block w-full rounded-xl border-2 border-brand-200 bg-white font-mono tracking-wide text-slate-900 placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 disabled:bg-slate-50',
+            'block w-full rounded-xl border-[1.5px] border-slate-200 bg-white font-mono tracking-wide text-slate-900 placeholder:font-sans placeholder:tracking-normal placeholder:text-slate-400 transition focus:border-brand-700 focus:outline-none focus:ring-4 focus:ring-brand-700/10 disabled:bg-slate-50',
             size === 'lg' ? 'h-14 pl-12 pr-28 text-lg' : 'h-11 pl-11 pr-24 text-base',
           )}
         />
@@ -134,7 +134,7 @@ export default function ScanInput({ onScan, searchParams, placeholder, autoFocus
               type="button"
               onClick={() => submit(value)}
               disabled={!value.trim() || disabled}
-              className="flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-800 disabled:bg-slate-200 disabled:text-slate-500"
+              className="flex items-center gap-1 rounded-full bg-brand-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-800 disabled:bg-slate-200 disabled:text-slate-500"
             >
               <Keyboard className="h-3.5 w-3.5" /> Add
             </button>

@@ -7,22 +7,172 @@ import { toast } from 'sonner';
 import { useMeta } from '@/lib/hooks';
 import { inr, num } from '@/lib/format';
 import type { ItemSummary, Location } from '@/lib/types';
-import { Button, cn, SlabChip } from '@/components/ui';
+import { Button, cn, ErrorBox, Skeleton, SlabChip, Spinner, TableSkeleton } from '@/components/ui';
 import { copyText } from './utils';
 import type { SlabSummaryRow } from './types';
 
 /* ------------------------------------------------------------ Back link */
 export function BackLink({ href, label }: { href: string; label: string }) {
   return (
-    <Link href={href} className="no-print mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-brand-700">
-      <ArrowLeft className="h-4 w-4" /> {label}
+    <Link href={href} className="no-print group mb-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-500 transition-colors hover:text-brand-700">
+      <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" /> {label}
     </Link>
   );
 }
 
+/* ------------------------------------------------------------ Section label */
+export function SectionLabel({ children, className, icon }: { children: ReactNode; className?: string; icon?: ReactNode }) {
+  return (
+    <h4 className={cn('flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 [&>svg]:h-3.5 [&>svg]:w-3.5', className)}>
+      {icon}
+      {children}
+    </h4>
+  );
+}
+
 /* ------------------------------------------------------------ Filter bar */
-export function FilterBar({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-card', className)}>{children}</div>;
+/** White bordered bar with the filters inline. `loading` shows a small spinner while results refresh. */
+export function FilterBar({ children, className, loading }: { children: ReactNode; className?: string; loading?: boolean }) {
+  return (
+    <div className={cn('mb-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-card', className)}>
+      {children}
+      <span className={cn('ml-auto flex h-5 w-5 items-center justify-center transition-opacity duration-200', loading ? 'opacity-100' : 'opacity-0')} aria-hidden={!loading}>
+        <Spinner className="h-4 w-4" />
+      </span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ Async list body */
+/**
+ * Renders a list card body: shimmer table on first load, error box, empty state, or the content.
+ * While new results load over old ones (`refreshing`) the old rows stay visible, dimmed.
+ */
+export function AsyncList<T>({
+  data,
+  error,
+  refreshing,
+  cols,
+  rows = 8,
+  onRetry,
+  isEmpty,
+  empty,
+  children,
+}: {
+  data: T | undefined;
+  error?: unknown;
+  refreshing?: boolean;
+  cols: number;
+  rows?: number;
+  onRetry?: () => void;
+  isEmpty: (d: T) => boolean;
+  empty: ReactNode;
+  children: (d: T) => ReactNode;
+}) {
+  if (error && !data)
+    return (
+      <div className="p-4">
+        <ErrorBox error={error} onRetry={onRetry} />
+      </div>
+    );
+  if (!data) return <TableSkeleton rows={rows} cols={cols} />;
+  return (
+    <div className={cn('transition-opacity duration-200', refreshing && 'pointer-events-none opacity-60')} aria-busy={refreshing || undefined}>
+      {!!error && (
+        <div className="p-4 pb-0">
+          <ErrorBox error={error} onRetry={onRetry} />
+        </div>
+      )}
+      {isEmpty(data) ? empty : children(data)}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ Page skeletons */
+/** Placeholder shaped like a detail page: title, stat strip, main table card + side cards. */
+export function DetailSkeleton({ stats = 4, side = true }: { stats?: number; side?: boolean }) {
+  return (
+    <div className="animate-fade" role="status" aria-label="Loading">
+      <Skeleton className="mb-3 h-4 w-28" />
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-56" />
+          <Skeleton className="h-4 w-80 max-w-full" />
+        </div>
+        <div className="flex gap-2">
+          <Skeleton className="h-9 w-24 rounded-full" />
+          <Skeleton className="h-9 w-32 rounded-full" />
+        </div>
+      </div>
+      {stats > 0 && (
+        <div className="mb-5 grid grid-cols-2 overflow-hidden rounded-xl border border-slate-200 bg-white sm:grid-cols-4">
+          {Array.from({ length: stats }).map((_, i) => (
+            <div key={i} className="space-y-2 px-[18px] py-4 shadow-[1px_0_0_#f2f0ed,0_1px_0_#f2f0ed]">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="h-6 w-16" />
+            </div>
+          ))}
+        </div>
+      )}
+      <div className={cn('grid gap-4', side && 'lg:grid-cols-3')}>
+        <div className={cn('overflow-hidden rounded-xl border border-slate-200 bg-white', side && 'lg:col-span-2')}>
+          <div className="border-b border-slate-200 px-5 py-4">
+            <Skeleton className="h-4 w-32" />
+          </div>
+          <TableSkeleton rows={6} cols={5} />
+        </div>
+        {side && (
+          <div className="space-y-4">
+            {[0, 1].map((k) => (
+              <div key={k} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-3.5 w-full" />
+                <Skeleton className="h-3.5 w-4/5" />
+                <Skeleton className="h-3.5 w-3/5" />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Placeholder shaped like a printable A4 document (challan / return note). */
+export function DocSkeleton() {
+  return (
+    <div className="animate-fade" role="status" aria-label="Loading">
+      <Skeleton className="mb-3 h-4 w-28" />
+      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-52" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        <Skeleton className="h-9 w-32 rounded-full" />
+      </div>
+      <div className="mx-auto max-w-[210mm] space-y-5 rounded-xl border border-slate-200 bg-white p-8">
+        <div className="flex justify-between border-b border-slate-200 pb-4">
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-3 w-64" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="ml-auto h-5 w-36" />
+            <Skeleton className="ml-auto h-3 w-24" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-24" />
+        </div>
+        <div className="space-y-2.5">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <Skeleton key={i} className="h-3.5 w-full" />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------ Copy button */
@@ -49,7 +199,7 @@ export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string
 /* ------------------------------------------------------------ Info row */
 export function InfoRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-1.5 text-sm">
+    <div className="flex items-start justify-between gap-4 py-2 text-[13.5px]">
       <span className="text-slate-500">{label}</span>
       <span className="text-right font-medium text-slate-900">{children ?? '—'}</span>
     </div>
@@ -62,29 +212,29 @@ export function SlabSummaryPanel({ rows, title = 'Slab summary', emptyText = 'No
   const totalAmt = rows.reduce((a, r) => a + r.amount, 0);
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
-      <div className="bg-gradient-to-br from-brand-800 to-brand-950 px-5 py-4 text-white">
-        <div className="text-xs font-medium uppercase tracking-[0.16em] text-brand-200">{title}</div>
-        <div className="mt-1 flex items-end justify-between gap-3">
-          <div>
-            <span className="text-5xl font-bold tabular-nums leading-none">{num(totalQty)}</span>
-            <span className="ml-2 text-sm text-brand-200">pcs</span>
+      <div className="grid grid-cols-2 border-b border-slate-200">
+        <div className="px-5 py-4 shadow-[1px_0_0_#f2f0ed]">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">{title}</div>
+          <div className="mt-1 flex items-baseline gap-1.5">
+            <span key={totalQty} className="inline-block animate-scale text-[2.4rem] font-extrabold leading-none tracking-[-0.03em] text-slate-900 tabular-nums">{num(totalQty)}</span>
+            <span className="text-sm text-slate-500">pcs</span>
           </div>
-          <div className="text-right">
-            <div className="text-[11px] uppercase tracking-wide text-brand-200">MRP value</div>
-            <div className="text-xl font-semibold tabular-nums text-gold-300">{inr(totalAmt)}</div>
-          </div>
+        </div>
+        <div className="px-5 py-4 text-right">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">MRP value</div>
+          <div className="mt-2 text-xl font-bold tracking-[-0.01em] text-brand-800 tabular-nums">{inr(totalAmt)}</div>
         </div>
       </div>
       {rows.length === 0 ? (
-        <div className="px-5 py-8 text-center text-sm text-slate-400">{emptyText}</div>
+        <div className="px-5 py-8 text-center text-[13px] text-slate-400">{emptyText}</div>
       ) : (
         <ul className="divide-y divide-slate-100">
           {rows.map((r) => (
             <li key={r.price_slab_id} className={cn('flex items-center justify-between gap-3 px-5 py-2.5', r.is_highlight && 'bg-gold-50/70')}>
               <SlabChip label={r.slab_label} price={r.price} highlight={r.is_highlight} />
               <div className="flex items-baseline gap-4 tabular-nums">
-                <span className={cn('text-lg font-bold', r.is_highlight ? 'text-gold-800' : 'text-slate-900')}>× {r.qty}</span>
-                <span className="w-24 text-right text-sm text-slate-500">{inr(r.amount)}</span>
+                <span className={cn('text-base font-bold', r.is_highlight ? 'text-gold-800' : 'text-slate-900')}>× {r.qty}</span>
+                <span className="w-24 text-right text-[13px] text-slate-500">{inr(r.amount)}</span>
               </div>
             </li>
           ))}
@@ -110,20 +260,20 @@ export function ScannedList({
 }) {
   if (!items.length) {
     return (
-      <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-brand-50 text-brand-500">
+      <div className="flex animate-fade flex-col items-center justify-center px-6 py-12 text-center">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
           <Package className="h-6 w-6" />
         </div>
-        <p className="text-sm text-slate-500">{emptyText}</p>
+        <p className="max-w-sm text-[13px] text-slate-500">{emptyText}</p>
       </div>
     );
   }
   return (
     <ul className={cn('divide-y divide-slate-100 overflow-y-auto', maxHeight)}>
       {items.map((it, i) => (
-        <li key={it.id} className={cn('flex items-center gap-3 px-4 py-2.5', i === 0 && 'animate-[pulse_1s_ease-out_1] bg-emerald-50/50')}>
+        <li key={it.id} className={cn('flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-slate-50/70', i === 0 && 'animate-fade bg-emerald-50/60')}>
           <span className="w-8 text-right text-xs tabular-nums text-slate-400">{items.length - i}</span>
-          <span className="inline-flex items-center gap-0.5 font-mono text-base font-bold text-slate-900">
+          <span className="inline-flex items-center gap-0.5 font-mono text-[15px] font-bold text-slate-900">
             <Hash className="h-3.5 w-3.5 text-slate-400" />
             {it.serial}
           </span>
@@ -132,7 +282,7 @@ export function ScannedList({
             {extra?.(it)}
             <SlabChip size="sm" label={it.slab_label} price={it.mrp} highlight={it.is_highlight} />
             {onRemove && (
-              <button onClick={() => onRemove(it.id)} className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove #${it.serial}`}>
+              <button onClick={() => onRemove(it.id)} className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600" aria-label={`Remove #${it.serial}`}>
                 <Trash2 className="h-4 w-4" />
               </button>
             )}

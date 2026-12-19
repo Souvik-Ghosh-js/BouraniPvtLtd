@@ -12,12 +12,12 @@ import { axisTick, C, PAYMENT_COLORS, PAYMENT_MODES } from './palette';
 
 function TooltipBox({ title, rows }: { title: ReactNode; rows: { color?: string; label: string; value: string }[] }) {
   return (
-    <div className="min-w-[160px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
-      <div className="mb-1 font-semibold text-slate-900">{title}</div>
+    <div className="min-w-[160px] animate-scale rounded-[10px] border border-slate-200 bg-white px-3 py-2.5 text-xs shadow-pop">
+      <div className="mb-1.5 font-semibold text-slate-900">{title}</div>
       {rows.map((r) => (
         <div key={r.label} className="flex items-center justify-between gap-4 py-0.5">
           <span className="flex items-center gap-1.5 text-slate-500">
-            {r.color && <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: r.color }} />}
+            {r.color && <span className="inline-block h-2 w-2 rounded-full" style={{ background: r.color }} />}
             {r.label}
           </span>
           <span className="font-medium tabular-nums text-slate-900">{r.value}</span>
@@ -29,10 +29,10 @@ function TooltipBox({ title, rows }: { title: ReactNode; rows: { color?: string;
 
 export function Legend({ items }: { items: { color: string; label: string; value?: string }[] }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-500">
       {items.map((i) => (
         <span key={i.label} className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: i.color }} />
+          <span className="inline-block h-2 w-2 rounded-full" style={{ background: i.color }} />
           {i.label}
           {i.value && <span className="font-medium tabular-nums text-slate-900">{i.value}</span>}
         </span>
@@ -59,10 +59,10 @@ export function SalesTrendChart({ data, height = 240 }: { data: { date: string; 
           </linearGradient>
         </defs>
         <CartesianGrid vertical={false} stroke={C.grid} />
-        <XAxis dataKey="date" tickFormatter={shortDate} tick={axisTick} tickLine={false} axisLine={{ stroke: C.grid }} interval="preserveStartEnd" minTickGap={16} />
+        <XAxis dataKey="date" tickFormatter={shortDate} tick={axisTick} tickLine={false} axisLine={false} interval="preserveStartEnd" minTickGap={16} />
         <YAxis tickFormatter={(v) => inrCompact(v)} tick={axisTick} tickLine={false} axisLine={false} width={56} />
         <Tooltip
-          cursor={{ stroke: C.axis, strokeWidth: 1, strokeDasharray: '3 3' }}
+          cursor={{ stroke: '#d6d2cc', strokeWidth: 1, strokeDasharray: '3 3' }}
           content={({ active, payload }) =>
             active && payload?.length ? (
               <TooltipBox
@@ -121,15 +121,15 @@ export function PaymentSplitChart({ split, height = 200 }: { split: ModeAmounts;
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-[11px] uppercase tracking-wide text-slate-500">Today</span>
-          <span className="text-lg font-semibold tabular-nums text-slate-900">{inrCompact(total)}</span>
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-500">Today</span>
+          <span className="text-lg font-bold tracking-[-0.01em] tabular-nums text-slate-900">{inrCompact(total)}</span>
         </div>
       </div>
       <ul className="w-full flex-1 space-y-2">
         {data.map((d) => (
-          <li key={d.mode} className="flex items-center justify-between gap-3 text-sm">
+          <li key={d.mode} className="flex items-center justify-between gap-3 text-[13.5px]">
             <span className="flex items-center gap-2 text-slate-600">
-              <span className="inline-block h-3 w-3 rounded-sm" style={{ background: PAYMENT_COLORS[d.mode] }} />
+              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: PAYMENT_COLORS[d.mode] }} />
               {PAYMENT_LABEL[d.mode]}
             </span>
             <span className="tabular-nums">
@@ -152,8 +152,8 @@ function SlabTick({ x, y, payload, highlightSet }: any) {
   const hl = highlightSet?.has(label);
   return (
     <g transform={`translate(${x},${y})`}>
-      {hl && <rect x={-118} y={-10} width={114} height={20} rx={4} fill="#faf0c9" />}
-      <text x={-8} y={0} dy={4} textAnchor="end" fontSize={11} fontWeight={hl ? 700 : 400} fill={hl ? '#7a4217' : C.axis}>
+      {hl && <rect x={-118} y={-10} width={114} height={20} rx={10} fill="#faf0c9" />}
+      <text x={-8} y={0} dy={4} textAnchor="end" fontSize={11} fontFamily="inherit" fontWeight={hl ? 700 : 500} fill={hl ? '#7a4217' : C.axis}>
         {hl ? `★ ${label}` : label}
       </text>
     </g>
@@ -179,7 +179,7 @@ export function SlabStockChart({ rows }: { rows: SlabBarRow[] }) {
           <XAxis type="number" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={(v) => num(v)} allowDecimals={false} />
           <YAxis type="category" dataKey="slab_label" width={124} tickLine={false} axisLine={false} tick={(p: any) => <SlabTick {...p} highlightSet={highlightSet} />} interval={0} />
           <Tooltip
-            cursor={{ fill: 'rgba(148,163,184,0.12)' }}
+            cursor={{ fill: 'rgba(121,114,107,0.06)' }}
             content={({ active, payload }) =>
               active && payload?.length ? (
                 <TooltipBox
@@ -192,8 +192,8 @@ export function SlabStockChart({ rows }: { rows: SlabBarRow[] }) {
               ) : null
             }
           />
-          <Bar dataKey="in_stock" name="In stock" fill={C.primary} radius={[0, 4, 4, 0]} maxBarSize={12} />
-          <Bar dataKey="sold_30d" name="Sold (30 days)" fill={C.secondary} radius={[0, 4, 4, 0]} maxBarSize={12} />
+          <Bar dataKey="in_stock" name="In stock" fill={C.primary} radius={[0, 6, 6, 0]} maxBarSize={12} />
+          <Bar dataKey="sold_30d" name="Sold (30 days)" fill={C.secondary} radius={[0, 6, 6, 0]} maxBarSize={12} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -211,10 +211,10 @@ export function DailyCollectionsChart({ daily, height = 260 }: { daily: ({ date:
       <ResponsiveContainer width="100%" height={height}>
         <BarChart data={daily} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="24%">
           <CartesianGrid vertical={false} stroke={C.grid} />
-          <XAxis dataKey="date" tickFormatter={shortDate} tick={axisTick} tickLine={false} axisLine={{ stroke: C.grid }} minTickGap={12} />
+          <XAxis dataKey="date" tickFormatter={shortDate} tick={axisTick} tickLine={false} axisLine={false} minTickGap={12} />
           <YAxis tickFormatter={(v) => inrCompact(v)} tick={axisTick} tickLine={false} axisLine={false} width={56} />
           <Tooltip
-            cursor={{ fill: 'rgba(148,163,184,0.12)' }}
+            cursor={{ fill: 'rgba(121,114,107,0.06)' }}
             content={({ active, payload }) =>
               active && payload?.length ? (
                 <TooltipBox
@@ -236,7 +236,7 @@ export function DailyCollectionsChart({ daily, height = 260 }: { daily: ({ date:
               stroke={C.surface}
               strokeWidth={1}
               maxBarSize={24}
-              radius={i === PAYMENT_MODES.length - 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]}
+              radius={i === PAYMENT_MODES.length - 1 ? [6, 6, 0, 0] : [0, 0, 0, 0]}
             />
           ))}
         </BarChart>
@@ -258,7 +258,7 @@ export function SlabSalesChart({ rows, metric = 'sold_amount' }: { rows: { slab_
         <XAxis type="number" tick={axisTick} tickLine={false} axisLine={false} tickFormatter={fmt} />
         <YAxis type="category" dataKey="slab_label" width={124} tickLine={false} axisLine={false} tick={(p: any) => <SlabTick {...p} highlightSet={highlightSet} />} interval={0} />
         <Tooltip
-          cursor={{ fill: 'rgba(148,163,184,0.12)' }}
+          cursor={{ fill: 'rgba(121,114,107,0.06)' }}
           content={({ active, payload }) =>
             active && payload?.length ? (
               <TooltipBox
@@ -273,9 +273,9 @@ export function SlabSalesChart({ rows, metric = 'sold_amount' }: { rows: { slab_
         />
         <Bar
           dataKey={metric}
-          radius={[0, 4, 4, 0]}
+          radius={[0, 6, 6, 0]}
           maxBarSize={20}
-          label={{ position: 'right', fontSize: 11, fill: C.textMuted, formatter: (v: number) => fmt(v) }}
+          label={{ position: 'right', fontSize: 11, fill: C.textMuted, fontFamily: 'inherit', formatter: (v: number) => fmt(v) }}
         >
           {rows.map((r) => (
             <Cell key={r.slab_label} fill={r.is_highlight ? C.highlight : C.primary} />

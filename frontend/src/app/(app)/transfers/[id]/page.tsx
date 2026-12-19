@@ -1,10 +1,10 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { Printer, Truck } from 'lucide-react';
+import { ArrowRight, Printer } from 'lucide-react';
 import Barcode from '@/components/Barcode';
-import { Button, ErrorBox, LoadingBlock, PageHeader } from '@/components/ui';
-import { AddressBlock, BackLink, DocHeader, HighlightStar, Signatures } from '@/components/ops/shared';
+import { Button, ErrorBox, PageHeader, Spinner, StatCell, StatStrip } from '@/components/ui';
+import { AddressBlock, BackLink, DocHeader, DocSkeleton, HighlightStar, Signatures } from '@/components/ops/shared';
 import type { TransferDetail } from '@/components/ops/types';
 import { slabSort } from '@/components/ops/utils';
 import { useApi } from '@/lib/hooks';
@@ -14,10 +14,10 @@ const PRINT_CSS = `@media print { @page { size: A4; margin: 10mm; } .doc-sheet {
 
 export default function TransferDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { data: t, error, isLoading, mutate } = useApi<TransferDetail>(id ? `/transfers/${id}` : null);
+  const { data: t, error, isValidating, mutate } = useApi<TransferDetail>(id ? `/transfers/${id}` : null);
 
-  if (error) return <ErrorBox error={error} onRetry={() => mutate()} />;
-  if (isLoading || !t) return <LoadingBlock />;
+  if (error && !t) return <ErrorBox error={error} onRetry={() => mutate()} />;
+  if (!t) return <DocSkeleton />;
 
   const slabs = [...(t.slab_summary ?? [])].sort(slabSort);
   const items = [...(t.items ?? [])].sort((a, b) => a.serial - b.serial);
@@ -28,15 +28,33 @@ export default function TransferDetailPage() {
       <div className="no-print">
         <BackLink href="/transfers" label="All challans" />
         <PageHeader
-          title={<span className="font-mono">{t.challan_no}</span>}
-          subtitle={`${t.from_location_name} → ${t.to_location_name} · ${fmtDateTime(t.created_at)}`}
-          icon={<Truck className="h-5 w-5" />}
+          title={
+            <span className="flex items-center gap-3">
+              <span className="font-mono">{t.challan_no}</span>
+              {isValidating && <Spinner className="h-4 w-4" />}
+            </span>
+          }
+          subtitle={
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <b className="font-semibold text-slate-700">{t.from_location_name}</b>
+              <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+              <b className="font-semibold text-slate-700">{t.to_location_name}</b>
+              <span className="text-slate-400">·</span> {fmtDateTime(t.created_at)}
+            </span>
+          }
           actions={
             <Button icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
               Print challan
             </Button>
           }
         />
+        <StatStrip>
+          <StatCell label="Pieces" value={num(t.total_qty)} />
+          <StatCell label="MRP value" value={<span className="text-brand-800">{inr(t.total_mrp)}</span>} />
+          {slabs.map((s) => (
+            <StatCell key={s.price_slab_id} label={s.slab_label} value={`× ${num(s.qty)}`} sub={inr(s.amount)} highlight={s.is_highlight} />
+          ))}
+        </StatStrip>
       </div>
 
       <div className="doc-sheet mx-auto max-w-[210mm] rounded-xl border border-slate-200 bg-white p-8 text-slate-900 shadow-card">

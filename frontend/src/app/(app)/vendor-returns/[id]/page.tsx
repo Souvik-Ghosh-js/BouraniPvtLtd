@@ -1,12 +1,12 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { Printer, Undo2 } from 'lucide-react';
+import { Printer } from 'lucide-react';
 import RoleGate from '@/components/RoleGate';
-import { Button, ErrorBox, LoadingBlock, PageHeader, StatusBadge } from '@/components/ui';
-import { BackLink, DocHeader, Signatures } from '@/components/ops/shared';
+import { Button, ErrorBox, PageHeader, Spinner, StatCell, StatStrip, StatusBadge } from '@/components/ui';
+import { BackLink, DocHeader, DocSkeleton, Signatures } from '@/components/ops/shared';
 import type { VendorReturnDetail } from '@/components/ops/types';
-import { useApi } from '@/lib/hooks';
+import { useApi, useMeta } from '@/lib/hooks';
 import { fmtDate, fmtDateTime, inr, num } from '@/lib/format';
 
 const PRINT_CSS = `@media print { @page { size: A4; margin: 10mm; } .doc-sheet { box-shadow: none !important; border: 0 !important; padding: 0 !important; max-width: none !important; } }`;
@@ -21,10 +21,11 @@ export default function VendorReturnDetailPage() {
 
 function Detail() {
   const { id } = useParams<{ id: string }>();
-  const { data: vr, error, isLoading, mutate } = useApi<VendorReturnDetail>(id ? `/vendor-returns/${id}` : null);
+  const { slabs } = useMeta();
+  const { data: vr, error, isValidating, mutate } = useApi<VendorReturnDetail>(id ? `/vendor-returns/${id}` : null);
 
-  if (error) return <ErrorBox error={error} onRetry={() => mutate()} />;
-  if (isLoading || !vr) return <LoadingBlock />;
+  if (error && !vr) return <ErrorBox error={error} onRetry={() => mutate()} />;
+  if (!vr) return <DocSkeleton />;
 
   const items = [...(vr.items ?? [])].sort((a, b) => a.serial - b.serial);
   const bySlab = items.reduce<Record<string, { qty: number; cost: number }>>((acc, it) => {
@@ -45,16 +46,23 @@ function Detail() {
             <span className="flex items-center gap-3">
               <span className="font-mono">{vr.return_no}</span>
               <StatusBadge status={vr.type} />
+              {isValidating && <Spinner className="h-4 w-4" />}
             </span>
           }
           subtitle={`${vr.vendor_name} · ${num(vr.total_qty)} pcs · ${fmtDateTime(vr.created_at)}`}
-          icon={<Undo2 className="h-5 w-5" />}
           actions={
             <Button icon={<Printer className="h-4 w-4" />} onClick={() => window.print()}>
               Print return note
             </Button>
           }
         />
+        <StatStrip>
+          <StatCell label="Pieces" value={num(vr.total_qty)} />
+          <StatCell label="Cost value" value={<span className="text-brand-800">{inr(vr.total_cost, true)}</span>} />
+          {Object.entries(bySlab).map(([label, r]) => (
+            <StatCell key={label} label={label} value={`× ${num(r.qty)}`} sub={inr(r.cost, true)} highlight={slabs.some((x) => x.label === label && x.is_highlight)} />
+          ))}
+        </StatStrip>
       </div>
 
       <div className="doc-sheet mx-auto max-w-[210mm] rounded-xl border border-slate-200 bg-white p-8 text-slate-900 shadow-card">

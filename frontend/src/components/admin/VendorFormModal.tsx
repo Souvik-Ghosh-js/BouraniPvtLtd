@@ -109,7 +109,7 @@ export default function VendorFormModal({
       size="lg"
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
           <Button onClick={save} loading={saving}>

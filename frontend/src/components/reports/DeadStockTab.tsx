@@ -1,10 +1,10 @@
 'use client';
 
 import { Fragment, useMemo, useState } from 'react';
-import { Hourglass, PackageX, IndianRupee } from 'lucide-react';
-import { Card, CardHeader, ErrorBox, LoadingBlock, EmptyState, Table, THead, Th, TBody, Tr, Td, SlabChip, Badge, Input, Button, StatCard, cn } from '@/components/ui';
+import { MapPin } from 'lucide-react';
+import { Card, CardHeader, ErrorBox, EmptyState, Table, TableSkeleton, THead, Th, TBody, Tr, Td, SlabChip, Badge, Input, StatCell, StatStrip, cn } from '@/components/ui';
 import LocationSelect from '@/components/LocationSelect';
-import { ExportButtons } from '@/components/insights/common';
+import { ExportButtons, FilterBar, StatStripSkeleton, TitleWithSpinner, staleCls } from '@/components/insights/common';
 import { useApi, useMeta } from '@/lib/hooks';
 import { useAuth } from '@/lib/auth';
 import { fmtDate, inr, num } from '@/lib/format';
@@ -37,7 +37,7 @@ export default function DeadStockTab() {
   const [draft, setDraft] = useState('');
   const [loc, setLoc] = useState<number | ''>('');
   const effectiveDays = days ?? settings?.dead_stock_days ?? null;
-  const { data, error, isLoading, mutate } = useApi<DeadRes>('/alerts/dead-stock', { days: days ?? undefined, location_id: isStore ? undefined : loc || undefined });
+  const { data, error, isLoading, isValidating, mutate } = useApi<DeadRes>('/alerts/dead-stock', { days: days ?? undefined, location_id: isStore ? undefined : loc || undefined });
 
   const byLocation = useMemo(() => {
     const m = new Map<number, { name: string; rows: DeadGroup[]; qty: number; cost: number }>();
@@ -58,6 +58,9 @@ export default function DeadStockTab() {
   const showCost = (data?.groups ?? []).some((g) => g.cost_value !== null && g.cost_value !== undefined);
   const totalCost = (data?.groups ?? []).reduce((a, g) => a + Number(g.cost_value || 0), 0);
   const threshold = data?.days ?? effectiveDays ?? 0;
+  const stale = isLoading && !!data;
+  const refreshing = isValidating && !!data;
+  const hlQty = (data?.groups ?? []).filter((g) => g.is_highlight).reduce((a, g) => a + Number(g.qty || 0), 0);
 
   const apply = () => {
     const n = parseInt(draft, 10);
@@ -79,65 +82,64 @@ export default function DeadStockTab() {
   };
 
   return (
-    <div className="space-y-5">
-      <Card>
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">Not moved for at least</label>
-              <div className="flex items-center gap-2">
-                <Input
-                  type="number"
-                  min={1}
-                  className="w-24"
-                  placeholder={String(effectiveDays ?? '')}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && apply()}
-                  onBlur={apply}
-                />
-                <span className="text-sm text-slate-500">days</span>
-                {[30, 60, 90, 180].map((d) => (
-                  <Button
-                    key={d}
-                    size="sm"
-                    variant={threshold === d ? 'secondary' : 'ghost'}
-                    onClick={() => {
-                      setDraft(String(d));
-                      setDays(d);
-                    }}
-                  >
-                    {d}d
-                  </Button>
-                ))}
-              </div>
-            </div>
-            {!isStore && (
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">Location</label>
-                <LocationSelect value={loc} onChange={setLoc} allLabel="All locations" className="w-56" />
-              </div>
-            )}
+    <div>
+      <FilterBar actions={<ExportButtons onExport={exportCsv} disabled={!data?.groups.length} />}>
+        <span className="text-[13px] font-medium text-slate-600">Not moved for</span>
+        <div className="flex items-center gap-2">
+          <Input
+            type="number"
+            min={1}
+            className="w-24"
+            placeholder={String(effectiveDays ?? '')}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && apply()}
+            onBlur={apply}
+          />
+          <span className="text-[13px] text-slate-500">days</span>
+          <div className="flex gap-1">
+            {[30, 60, 90, 180].map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => {
+                  setDraft(String(d));
+                  setDays(d);
+                }}
+                className={cn(
+                  'h-8 rounded-full px-3 text-xs font-semibold transition active:scale-[0.97]',
+                  threshold === d ? 'bg-brand-700 text-white shadow-brand' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800',
+                )}
+              >
+                {d}d
+              </button>
+            ))}
           </div>
-          <ExportButtons onExport={exportCsv} disabled={!data?.groups.length} />
         </div>
-      </Card>
+        {!isStore && <LocationSelect value={loc} onChange={setLoc} allLabel="All locations" className="w-56" />}
+      </FilterBar>
 
-      {error ? (
+      {error && !data ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
-      ) : isLoading || !data ? (
-        <LoadingBlock />
+      ) : !data ? (
+        <div className="space-y-5">
+          <StatStripSkeleton cells={showCost ? 4 : 3} />
+          <Card padded={false}>
+            <TableSkeleton rows={8} cols={6} />
+          </Card>
+        </div>
       ) : (
-        <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <StatCard label="Dead stock pieces" value={num(data.total_qty)} sub={`Unmoved for ${threshold}+ days`} icon={<PackageX className="h-5 w-5" />} />
-            <StatCard label="Locations affected" value={num(byLocation.length)} icon={<Hourglass className="h-5 w-5" />} tone="gold" />
-            {showCost && <StatCard label="Cost value blocked" value={inr(totalCost)} icon={<IndianRupee className="h-5 w-5" />} tone="slate" />}
-          </div>
+        <div className={`space-y-5 ${staleCls(stale)}`}>
+          <StatStrip className="mb-0">
+            <StatCell label="Dead stock pieces" value={num(data.total_qty)} sub={`Unmoved for ${threshold}+ days`} />
+            <StatCell label="Locations affected" value={num(byLocation.length)} />
+            <StatCell label="₹650 pieces stuck" value={num(hlQty)} sub="Signature range in dead stock" highlight />
+            {showCost && <StatCell label="Cost value blocked" value={inr(totalCost)} />}
+          </StatStrip>
 
           <Card padded={false}>
             <div className="px-5 pt-5">
-              <CardHeader title="Slow-moving stock" subtitle="In-stock pieces whose last movement is older than the threshold. Consider transferring to a faster branch or returning to the vendor." />
+              <CardHeader title={<TitleWithSpinner refreshing={refreshing}>Slow-moving stock</TitleWithSpinner>} subtitle="In-stock pieces whose last movement is older than the threshold. Consider transferring to a faster branch or returning to the vendor." />
             </div>
             {byLocation.length === 0 ? (
               <EmptyState title="No dead stock" description={`Every piece has moved within the last ${threshold} days.`} />
@@ -156,16 +158,19 @@ export default function DeadStockTab() {
                 <TBody>
                   {byLocation.map(([locId, e]) => (
                     <Fragment key={locId}>
-                      <tr className="bg-slate-50">
-                        <td colSpan={showCost ? 6 : 5} className="px-4 py-2 text-sm">
-                          <span className="font-semibold text-slate-900">{e.name}</span>
+                      <tr className="bg-[#fbfaf9]">
+                        <td colSpan={showCost ? 6 : 5} className="border-b border-slate-200 px-4 py-2.5 text-[13px]">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                            <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                            {e.name}
+                          </span>
                           <span className="ml-2 text-slate-500">
                             {num(e.qty)} pcs{showCost ? ` · ${inr(e.cost)}` : ''}
                           </span>
                         </td>
                       </tr>
                       {e.rows.map((g) => (
-                        <Tr key={`${g.location_id}-${g.vendor_id}-${g.price_slab_id}`} className={cn(g.is_highlight && 'bg-gold-50/60')}>
+                        <Tr key={`${g.location_id}-${g.vendor_id}-${g.price_slab_id}`} className={cn(g.is_highlight && 'bg-gold-50/60 hover:bg-gold-50')}>
                           <Td className="pl-8">{g.vendor_name}</Td>
                           <Td>
                             <SlabChip label={g.slab_label} price={0} highlight={g.is_highlight} size="sm" />
@@ -184,7 +189,7 @@ export default function DeadStockTab() {
               </Table>
             )}
           </Card>
-        </>
+        </div>
       )}
     </div>
   );

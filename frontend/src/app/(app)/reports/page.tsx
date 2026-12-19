@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { BarChart3 } from 'lucide-react';
 import { PageHeader, Tabs } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import CollectionsTab from '@/components/reports/CollectionsTab';
@@ -24,7 +23,6 @@ export default function ReportsPage() {
   return (
     <div>
       <PageHeader
-        icon={<BarChart3 className="h-5 w-5" />}
         title="Reports"
         subtitle={user?.role === 'STORE' ? `Sales reports for ${user.location_name ?? 'your store'}` : 'Collections, price-slab performance and stock valuation across the network'}
       />

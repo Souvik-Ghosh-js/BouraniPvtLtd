@@ -6,10 +6,11 @@ import { toast } from 'sonner';
 import { Store, Plus, Pencil } from 'lucide-react';
 import RoleGate from '@/components/RoleGate';
 import LocationTypeBadge from '@/components/admin/LocationTypeBadge';
-import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, LoadingBlock, Modal, PageHeader, Select, Table, TBody, Td, Textarea, Th, THead, Toggle, Tr } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Modal, PageHeader, Select, StatCell, StatStrip, Table, TableSkeleton, TBody, Td, Textarea, Th, THead, Toggle, Tr } from '@/components/ui';
+import { StatStripSkeleton, TitleWithSpinner } from '@/components/insights/common';
 import { useApi } from '@/lib/hooks';
 import { api, errMsg } from '@/lib/api';
-import { LOCATION_TYPE_LABEL } from '@/lib/format';
+import { LOCATION_TYPE_LABEL, num } from '@/lib/format';
 import type { Location, LocationType } from '@/lib/types';
 
 const TYPES: LocationType[] = ['WAREHOUSE', 'COMPANY_STORE', 'FRANCHISE', 'WHOLESALE'];
@@ -24,14 +25,13 @@ export default function LocationsPage() {
 
 function LocationsInner() {
   const [modal, setModal] = useState<{ open: boolean; loc: Location | null }>({ open: false, loc: null });
-  const { data, error, isLoading, mutate } = useApi<Location[]>('/locations', { include_inactive: 1 });
+  const { data, error, isValidating, mutate } = useApi<Location[]>('/locations', { include_inactive: 1 });
 
   const counts = TYPES.map((t) => ({ t, n: (data ?? []).filter((l) => l.type === t && l.is_active).length }));
 
   return (
     <div>
       <PageHeader
-        icon={<Store className="h-5 w-5" />}
         title="Locations"
         subtitle="Warehouse, company stores, franchises and wholesale buyers"
         actions={
@@ -41,25 +41,33 @@ function LocationsInner() {
         }
       />
 
-      {data && (
-        <div className="mb-4 flex flex-wrap gap-2">
+      {data ? (
+        <StatStrip>
           {counts.map(({ t, n }) => (
-            <span key={t} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm shadow-card">
-              <LocationTypeBadge type={t} />
-              <span className="font-semibold tabular-nums text-slate-900">{n}</span>
-            </span>
+            <StatCell key={t} label={LOCATION_TYPE_LABEL[t] ?? t} value={num(n)} sub="active" />
           ))}
-        </div>
-      )}
+        </StatStrip>
+      ) : !error ? (
+        <StatStripSkeleton cells={4} />
+      ) : null}
 
       <Card padded={false}>
-        {error ? (
+        {data && data.length > 0 && (
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-3 text-[13px] text-slate-500">
+            <TitleWithSpinner refreshing={isValidating}>
+              <span>
+                <b className="font-semibold text-slate-900">{data.length}</b> locations · {data.filter((l) => !l.is_active).length} inactive
+              </span>
+            </TitleWithSpinner>
+          </div>
+        )}
+        {error && !data ? (
           <div className="p-5">
             <ErrorBox error={error} onRetry={() => mutate()} />
           </div>
-        ) : isLoading && !data ? (
-          <LoadingBlock />
-        ) : !data?.length ? (
+        ) : !data ? (
+          <TableSkeleton rows={6} cols={7} />
+        ) : !data.length ? (
           <EmptyState icon={<Store className="h-6 w-6" />} title="No locations" description="Create the warehouse and each store/franchise." />
         ) : (
           <Table>
@@ -79,7 +87,7 @@ function LocationsInner() {
               {data.map((l) => (
                 <Tr key={l.id} className={!l.is_active ? 'opacity-60' : undefined}>
                   <Td className="font-mono text-xs font-semibold text-slate-600">{l.code}</Td>
-                  <Td className="font-medium text-slate-900">{l.name}</Td>
+                  <Td className="font-semibold text-slate-900">{l.name}</Td>
                   <Td>
                     <LocationTypeBadge type={l.type} />
                   </Td>
@@ -169,7 +177,7 @@ function LocationModal({ loc, onClose, onSaved }: { loc: Location | null; onClos
       title={loc ? `Edit location — ${loc.name}` : 'New location'}
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
           <Button onClick={save} loading={saving}>

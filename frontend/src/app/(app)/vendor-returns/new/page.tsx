@@ -6,7 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import RoleGate from '@/components/RoleGate';
 import ScanInput from '@/components/ScanInput';
-import { Badge, Button, Card, CardHeader, cn, EmptyState, Field, Input, LoadingBlock, Modal, PageHeader, Pagination, Select, SlabChip, Tabs, Textarea } from '@/components/ui';
+import { startProgress } from '@/components/TopProgress';
+import { Badge, Button, Card, CardHeader, cn, EmptyState, Field, Input, Modal, PageHeader, Pagination, Select, Skeleton, SlabChip, Tabs, Textarea } from '@/components/ui';
 import { BackLink, ScannedList, SlabSummaryPanel } from '@/components/ops/shared';
 import type { ItemLookup, VendorReturnDetail, VendorReturnType } from '@/components/ops/types';
 import { summarizeBySlab, toastErr, useDebounced, useUnsavedWarning } from '@/components/ops/utils';
@@ -125,12 +126,13 @@ function NewVendorReturn() {
   };
 
   const submit = async () => {
-    if (!vendorId || !items.length) return;
+    if (!vendorId || !items.length || busy) return;
     setBusy(true);
     try {
       const vr = await api.post<VendorReturnDetail>('/vendor-returns', { vendor_id: vendorId, type, item_ids: ids, notes: notes.trim() || undefined });
       setDone(true);
       toast.success(`${vr.return_no} created`);
+      startProgress();
       router.push(`/vendor-returns/${vr.id}`);
     } catch (e) {
       toastErr(e);
@@ -143,7 +145,7 @@ function NewVendorReturn() {
   return (
     <div>
       <BackLink href="/vendor-returns" label="All vendor returns" />
-      <PageHeader title="New vendor return / exchange" subtitle="Scan the pieces going back — the vendor is detected from the first piece" icon={<Undo2 className="h-5 w-5" />} />
+      <PageHeader title="New vendor return / exchange" subtitle="Scan the pieces going back — the vendor is detected from the first piece" />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-4">
@@ -161,7 +163,7 @@ function NewVendorReturn() {
               </Field>
               <Field label="Vendor" className="min-w-[260px] flex-1">
                 {locked ? (
-                  <div className="flex h-10 items-center justify-between rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-sm">
+                  <div className="flex h-10 animate-fade items-center justify-between rounded-lg border-[1.5px] border-emerald-200 bg-emerald-50 px-3 text-sm">
                     <span className="flex items-center gap-2 font-semibold text-emerald-900">
                       <Lock className="h-4 w-4" /> {vendor?.name ?? first?.vendor_name ?? 'Vendor'}
                     </span>
@@ -170,8 +172,8 @@ function NewVendorReturn() {
                     </button>
                   </div>
                 ) : (
-                  <Select value={vendorId} onChange={(e) => pickVendor(e.target.value ? Number(e.target.value) : '')}>
-                    <option value="">Auto-detect from first scan (or pick)…</option>
+                  <Select value={vendorId} disabled={!vendors} onChange={(e) => pickVendor(e.target.value ? Number(e.target.value) : '')}>
+                    <option value="">{vendors ? 'Auto-detect from first scan (or pick)…' : 'Loading vendors…'}</option>
                     {(vendors ?? []).map((v) => (
                       <option key={v.id} value={v.id}>{v.name}{v.in_stock !== undefined ? ` — ${v.in_stock} in stock` : ''}</option>
                     ))}
@@ -182,16 +184,16 @@ function NewVendorReturn() {
           </Card>
 
           {vendor || first ? (
-            <div className="overflow-hidden rounded-xl border-2 border-brand-200 bg-gradient-to-br from-brand-50 via-white to-white shadow-card">
+            <div className="animate-fade overflow-hidden rounded-xl border border-slate-200 bg-white shadow-card">
               <div className="flex flex-wrap items-start justify-between gap-4 p-5">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-brand-700 text-white">
-                    <Factory className="h-6 w-6" />
+                <div className="flex items-start gap-3.5">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-700/[0.08] text-brand-700">
+                    <Factory className="h-5 w-5" />
                   </div>
                   <div>
-                    <div className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-600">Returning to vendor</div>
-                    <div className="text-2xl font-bold text-slate-900">{vendor?.name ?? first?.vendor_name}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Returning to vendor</div>
+                    <div className="text-xl font-extrabold tracking-[-0.015em] text-slate-900">{vendor?.name ?? first?.vendor_name}</div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-600">
                       {vendor?.phone && (
                         <a href={`tel:${vendor.phone}`} className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
                           <Phone className="h-3.5 w-3.5" /> {vendor.phone}
@@ -206,15 +208,15 @@ function NewVendorReturn() {
                 {first && <DaysLeft days={firstDays} big />}
               </div>
               {first && (
-                <div className="grid grid-cols-2 gap-px border-t border-brand-100 bg-brand-100 text-sm sm:grid-cols-4">
+                <div className="grid grid-cols-2 border-t border-slate-200 bg-[#fcfbfa] text-[13.5px] sm:grid-cols-4">
                   {[
                     ['Purchase no.', first.purchase?.purchase_no ?? first.purchase_no],
                     ['Received', fmtDate(first.received_at ?? first.purchase?.created_at)],
                     ['Exchange deadline', fmtDate(first.exchange_deadline)],
                     ['Vendor invoice', first.purchase?.vendor_invoice_no || '—'],
                   ].map(([l, v]) => (
-                    <div key={l} className="bg-white px-4 py-2.5">
-                      <div className="text-[11px] uppercase tracking-wide text-slate-500">{l}</div>
+                    <div key={l} className="px-[18px] py-3 shadow-[1px_0_0_#f2f0ed,0_1px_0_#f2f0ed]">
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">{l}</div>
                       <div className="font-semibold text-slate-900">{v || '—'}</div>
                     </div>
                   ))}
@@ -223,7 +225,7 @@ function NewVendorReturn() {
             </div>
           ) : null}
 
-          <Card className="space-y-3">
+          <Card className="relative z-20 space-y-3 !overflow-visible">
             <ScanInput onScan={onScan} searchParams={{ location_id: scanLoc ?? null }} />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-slate-500">
@@ -236,9 +238,9 @@ function NewVendorReturn() {
           </Card>
 
           <Card padded={false}>
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
               <div className="flex items-center gap-2">
-                <h3 className="font-semibold text-slate-900">Pieces</h3>
+                <h3 className="text-[14.5px] font-bold text-slate-900">Pieces</h3>
                 <Badge tone="brand">{items.length}</Badge>
               </div>
               {items.length > 0 && (
@@ -260,7 +262,7 @@ function NewVendorReturn() {
           </Card>
         </div>
 
-        <div className="space-y-4 xl:sticky xl:top-24 xl:self-start">
+        <div className="space-y-4 xl:sticky xl:top-20 xl:self-start">
           <SlabSummaryPanel rows={summary} title={type === 'EXCHANGE' ? 'For exchange' : 'For return'} emptyText="Scan pieces to add them" />
           <Card>
             <CardHeader title="Finish" />
@@ -382,17 +384,27 @@ function VendorStockPicker({
           </Button>
         )}
       </div>
-      {isLoading ? (
-        <LoadingBlock />
+      {isLoading && !data ? (
+        <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200" role="status" aria-label="Loading">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="flex items-center gap-3 px-4 py-2.5">
+              <Skeleton className="h-4 w-4 rounded" />
+              <Skeleton className="h-3.5 w-16" />
+              <Skeleton className="hidden h-3 w-28 sm:block" />
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="ml-auto h-5 w-20 rounded-full" />
+            </div>
+          ))}
+        </div>
       ) : !rows.length ? (
         <EmptyState title="No in-stock pieces from this vendor" />
       ) : (
-        <ul className="max-h-[420px] divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+        <ul className={cn('max-h-[420px] divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 transition-opacity duration-200', isLoading && 'opacity-60')}>
           {rows.map((r) => {
             const on = !!sel[r.id];
             return (
               <li key={r.id}>
-                <label className={cn('flex cursor-pointer items-center gap-3 px-4 py-2 text-sm', on && 'bg-brand-50')}>
+                <label className={cn('flex cursor-pointer items-center gap-3 px-4 py-2 text-[13.5px] transition-colors hover:bg-slate-50', on && 'bg-brand-50 hover:bg-brand-50')}>
                   <input type="checkbox" checked={on} onChange={() => toggle(r)} className="h-4 w-4 rounded border-slate-300 text-brand-600" />
                   <span className="font-mono font-bold">#{r.serial}</span>
                   <span className="hidden font-mono text-xs text-slate-500 sm:inline">{r.barcode}</span>

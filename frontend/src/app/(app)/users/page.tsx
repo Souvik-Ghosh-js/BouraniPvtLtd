@@ -5,7 +5,8 @@ import { toast } from 'sonner';
 import { Users, Plus, Pencil, UserCheck, UserX, Search, ShieldCheck, Warehouse, Store } from 'lucide-react';
 import RoleGate from '@/components/RoleGate';
 import LocationTypeBadge from '@/components/admin/LocationTypeBadge';
-import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, LoadingBlock, Modal, PageHeader, Select, Table, TBody, Td, Th, THead, Toggle, Tr } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, ErrorBox, Field, Input, Modal, PageHeader, Select, StatCell, StatStrip, Table, TableSkeleton, TBody, Td, Th, THead, Toggle, Tr, cn } from '@/components/ui';
+import { FilterBar, Refreshing, StatStripSkeleton } from '@/components/insights/common';
 import { useApi, useMeta } from '@/lib/hooks';
 import { useAuth } from '@/lib/auth';
 import { api, errMsg } from '@/lib/api';
@@ -45,7 +46,8 @@ function UsersInner() {
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState<Role | ''>('');
   const [busyId, setBusyId] = useState<number | null>(null);
-  const { data, error, isLoading, mutate } = useApi<User[]>('/users');
+  const { data, error, isValidating, mutate } = useApi<User[]>('/users');
+  const activeBy = (r?: Role) => (data ?? []).filter((u) => u.is_active && (!r || u.role === r)).length;
 
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -73,7 +75,6 @@ function UsersInner() {
   return (
     <div>
       <PageHeader
-        icon={<Users className="h-5 w-5" />}
         title="Users"
         subtitle="Head office, warehouse and store staff logins"
         actions={
@@ -83,29 +84,39 @@ function UsersInner() {
         }
       />
 
-      <Card padded={false}>
-        <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4">
-          <div className="relative w-full max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email, location…" className="pl-9" />
-          </div>
-          <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as Role | '')} className="w-auto">
-            <option value="">All roles</option>
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABEL[r]}
-              </option>
-            ))}
-          </Select>
-          {data && <span className="ml-auto text-sm text-slate-500">{data.filter((u) => u.is_active).length} active users</span>}
-        </div>
+      {data ? (
+        <StatStrip>
+          <StatCell label="Active users" value={activeBy()} sub={`${data.length - activeBy()} inactive`} />
+          {ROLES.map((r) => (
+            <StatCell key={r} label={ROLE_LABEL[r] ?? r} value={activeBy(r)} sub="active" />
+          ))}
+        </StatStrip>
+      ) : !error ? (
+        <StatStripSkeleton cells={4} />
+      ) : null}
 
-        {error ? (
+      <FilterBar actions={<Refreshing show={isValidating && !!data} />}>
+        <div className="relative w-full max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email, location…" className="pl-9" />
+        </div>
+        <Select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value as Role | '')} className="w-44">
+          <option value="">All roles</option>
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {ROLE_LABEL[r]}
+            </option>
+          ))}
+        </Select>
+      </FilterBar>
+
+      <Card padded={false}>
+        {error && !data ? (
           <div className="p-5">
             <ErrorBox error={error} onRetry={() => mutate()} />
           </div>
-        ) : isLoading && !data ? (
-          <LoadingBlock />
+        ) : !data ? (
+          <TableSkeleton rows={8} cols={7} />
         ) : !list.length ? (
           <EmptyState icon={<Users className="h-6 w-6" />} title={data?.length ? 'No users match' : 'No users yet'} />
         ) : (
@@ -126,7 +137,7 @@ function UsersInner() {
                 <Tr key={u.id} className={!u.is_active ? 'opacity-60' : undefined}>
                   <Td>
                     <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700">
+                      <div className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold', u.role === 'ADMIN' ? 'bg-brand-700/10 text-brand-800' : 'bg-slate-100 text-slate-600')}>
                         {u.name
                           .split(/\s+/)
                           .map((p) => p[0])
@@ -135,7 +146,7 @@ function UsersInner() {
                           .toUpperCase()}
                       </div>
                       <div>
-                        <div className="font-medium text-slate-900">
+                        <div className="font-semibold text-slate-900">
                           {u.name} {u.id === me?.id && <span className="text-xs font-normal text-slate-400">(you)</span>}
                         </div>
                         {u.phone && <div className="text-xs text-slate-500">{u.phone}</div>}
@@ -266,7 +277,7 @@ function UserModal({ user, isSelf, onClose, onSaved }: { user: User | null; isSe
       title={user ? `Edit user — ${user.name}` : 'New user'}
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
           <Button onClick={save} loading={saving}>
@@ -311,7 +322,7 @@ function UserModal({ user, isSelf, onClose, onSaved }: { user: User | null; isSe
             </Select>
           </Field>
         ) : (
-          <div className="rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 sm:col-span-2">Head office admins have access to all locations.</div>
+          <div className="rounded-lg bg-brand-700/[0.06] px-3 py-2 text-[13px] text-brand-800 sm:col-span-2">Head office admins have access to all locations.</div>
         )}
 
         {user ? (

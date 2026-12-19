@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { Search, TicketPercent, ScanSearch } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import LocationSelect from '@/components/LocationSelect';
-import { Button, Card, CardHeader, cn, EmptyState, ErrorBox, Input, LoadingBlock, PageHeader, Pagination, Select, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '@/components/ui';
-import { CopyButton, FilterBar, InfoRow } from '@/components/ops/shared';
+import { Button, Card, CardHeader, cn, EmptyState, Input, PageHeader, Pagination, Select, StatusBadge, Table, TBody, Td, Th, THead, Tr } from '@/components/ui';
+import { AsyncList, CopyButton, FilterBar, InfoRow } from '@/components/ops/shared';
 import { useDebounced } from '@/components/ops/utils';
 import { api, errMsg } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -23,15 +23,15 @@ export default function CreditNotesPage() {
   const dq = useDebounced(q);
   useEffect(() => setPage(1), [dq, status, loc]);
 
-  const { data, error, isLoading, mutate } = useApi<Paginated<CreditNote>>('/credit-notes', { q: dq.trim(), status, location_id: isStore ? undefined : loc, page, pageSize: 25 });
+  const { data, error, isLoading, isValidating, mutate } = useApi<Paginated<CreditNote>>('/credit-notes', { q: dq.trim(), status, location_id: isStore ? undefined : loc, page, pageSize: 25 });
 
   return (
     <div>
-      <PageHeader title="Credit Notes" subtitle="Issued on customer returns · redeemable at POS" icon={<TicketPercent className="h-5 w-5" />} />
+      <PageHeader title="Credit Notes" subtitle="Issued on customer returns · redeemable at POS" />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0">
-          <FilterBar>
+          <FilterBar loading={isValidating && !!data}>
             <div className="relative min-w-[220px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or customer phone" className="pl-9" />
@@ -47,48 +47,52 @@ export default function CreditNotesPage() {
           </FilterBar>
 
           <Card padded={false}>
-            {error ? (
-              <div className="p-4"><ErrorBox error={error} onRetry={() => mutate()} /></div>
-            ) : isLoading && !data ? (
-              <LoadingBlock />
-            ) : !data?.data.length ? (
-              <EmptyState icon={<TicketPercent className="h-6 w-6" />} title="No credit notes" description="Credit notes are created when items are returned from an invoice." />
-            ) : (
-              <>
-                <Table>
-                  <THead>
-                    <tr>
-                      <Th>Code</Th>
-                      <Th>Customer</Th>
-                      {!isStore && <Th>Location</Th>}
-                      <Th>Invoice</Th>
-                      <Th align="right">Amount</Th>
-                      <Th align="right">Balance</Th>
-                      <Th>Expires</Th>
-                      <Th>Status</Th>
-                    </tr>
-                  </THead>
-                  <TBody>
-                    {data.data.map((cn_) => (
-                      <Tr key={cn_.id}>
-                        <Td className="font-mono font-semibold text-violet-800">{cn_.code}</Td>
-                        <Td>
-                          <div className="font-medium text-slate-900">{cn_.customer_name || '—'}</div>
-                          {cn_.customer_phone && <div className="font-mono text-xs text-slate-500">{cn_.customer_phone}</div>}
-                        </Td>
-                        {!isStore && <Td>{cn_.location_name}</Td>}
-                        <Td className="font-mono text-xs">{cn_.sale_invoice_no || '—'}</Td>
-                        <Td align="right">{inr(cn_.amount)}</Td>
-                        <Td align="right" className={cn('font-semibold', Number(cn_.balance) > 0 ? 'text-slate-900' : 'text-slate-400')}>{inr(cn_.balance)}</Td>
-                        <Td className="text-slate-500">{fmtDate(cn_.expires_at)}</Td>
-                        <Td><StatusBadge status={cn_.status} /></Td>
-                      </Tr>
-                    ))}
-                  </TBody>
-                </Table>
-                <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={setPage} />
-              </>
-            )}
+            <AsyncList
+              data={data}
+              error={error}
+              refreshing={isLoading && !!data}
+              cols={isStore ? 7 : 8}
+              onRetry={() => mutate()}
+              isEmpty={(d) => !d.data.length}
+              empty={<EmptyState icon={<TicketPercent className="h-6 w-6" />} title="No credit notes" description="Credit notes are created when items are returned from an invoice." />}
+            >
+              {(data) => (
+                <>
+                  <Table>
+                    <THead>
+                      <tr>
+                        <Th>Code</Th>
+                        <Th>Customer</Th>
+                        {!isStore && <Th>Location</Th>}
+                        <Th>Invoice</Th>
+                        <Th align="right">Amount</Th>
+                        <Th align="right">Balance</Th>
+                        <Th>Expires</Th>
+                        <Th>Status</Th>
+                      </tr>
+                    </THead>
+                    <TBody>
+                      {data.data.map((cn_) => (
+                        <Tr key={cn_.id}>
+                          <Td className="font-mono font-semibold text-violet-800">{cn_.code}</Td>
+                          <Td>
+                            <div className="font-medium text-slate-900">{cn_.customer_name || '—'}</div>
+                            {cn_.customer_phone && <div className="font-mono text-xs text-slate-500">{cn_.customer_phone}</div>}
+                          </Td>
+                          {!isStore && <Td>{cn_.location_name}</Td>}
+                          <Td className="font-mono text-xs">{cn_.sale_invoice_no || '—'}</Td>
+                          <Td align="right">{inr(cn_.amount)}</Td>
+                          <Td align="right" className={cn('font-semibold', Number(cn_.balance) > 0 ? 'text-slate-900' : 'text-slate-400')}>{inr(cn_.balance)}</Td>
+                          <Td className="text-slate-500">{fmtDate(cn_.expires_at)}</Td>
+                          <Td><StatusBadge status={cn_.status} /></Td>
+                        </Tr>
+                      ))}
+                    </TBody>
+                  </Table>
+                  <Pagination page={data.page} pageSize={data.pageSize} total={data.total} onChange={setPage} />
+                </>
+              )}
+            </AsyncList>
           </Card>
         </div>
 
@@ -107,7 +111,7 @@ function CheckCode() {
 
   const check = async () => {
     const c = code.trim().toUpperCase();
-    if (!c) return;
+    if (!c || busy) return;
     setBusy(true);
     setErr('');
     setRes(null);
@@ -121,22 +125,22 @@ function CheckCode() {
   };
 
   return (
-    <Card className="h-fit xl:sticky xl:top-24">
-      <CardHeader title={<span className="flex items-center gap-2"><ScanSearch className="h-4 w-4 text-brand-600" />Check a code</span>} subtitle="Verify balance & validity before redeeming" />
+    <Card className="h-fit xl:sticky xl:top-20">
+      <CardHeader title={<span className="flex items-center gap-2"><ScanSearch className="h-4 w-4 text-brand-700" />Check a code</span>} subtitle="Verify balance & validity before redeeming" />
       <div className="flex gap-2">
         <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && check()} placeholder="CN261219AB12" className="font-mono uppercase" />
         <Button onClick={check} loading={busy} disabled={!code.trim()}>Check</Button>
       </div>
-      {err && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
+      {err && <p className="mt-3 animate-fade rounded-lg border border-red-200/70 bg-red-50 px-3 py-2 text-[13px] text-red-700">{err}</p>}
       {res && (
-        <div className={cn('mt-4 rounded-xl border-2 p-4', res.status === 'ACTIVE' ? 'border-emerald-300 bg-emerald-50/50' : 'border-slate-200 bg-slate-50')}>
+        <div className={cn('mt-4 animate-scale rounded-xl border p-4', res.status === 'ACTIVE' ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-slate-50')}>
           <div className="flex items-center justify-between">
-            <span className="font-mono text-lg font-bold tracking-wider text-slate-900">{res.code}</span>
+            <span className="font-mono text-base font-bold tracking-wider text-slate-900">{res.code}</span>
             <StatusBadge status={res.status} />
           </div>
           <div className="mt-3 text-center">
-            <div className="text-xs uppercase tracking-wide text-slate-500">Available balance</div>
-            <div className={cn('text-4xl font-bold tabular-nums', res.status === 'ACTIVE' ? 'text-emerald-700' : 'text-slate-400')}>{inr(res.balance, true)}</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Available balance</div>
+            <div className={cn('mt-1 text-[2.25rem] font-extrabold leading-none tracking-[-0.02em] tabular-nums', res.status === 'ACTIVE' ? 'text-emerald-700' : 'text-slate-400')}>{inr(res.balance, true)}</div>
           </div>
           <div className="mt-3 divide-y divide-slate-200/70">
             <InfoRow label="Original amount">{inr(res.amount, true)}</InfoRow>

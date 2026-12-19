@@ -3,15 +3,15 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, BookOpenCheck, Phone, MapPin, Download } from 'lucide-react';
+import { ArrowLeft, Phone, MapPin, Download } from 'lucide-react';
 import { useApi, LIVE_REFRESH } from '@/lib/hooks';
 import { fmtDateTime, inr, monthStartIST, num, todayIST, LOCATION_TYPE_LABEL } from '@/lib/format';
 import { api, errMsg } from '@/lib/api';
 import { downloadCsv, MOVEMENT_LABEL, type LedgerDetail } from '@/lib/insights';
-import { Badge, Button, Card, CardHeader, EmptyState, ErrorBox, LoadingBlock, PageHeader, Pagination, Select, SlabChip, StatCard, Table, TBody, Td, Th, THead, Tr, cn } from '@/components/ui';
+import { Badge, Button, Card, CardHeader, EmptyState, ErrorBox, PageHeader, Pagination, Select, Skeleton, SlabChip, StatCell, StatStrip, Table, TableSkeleton, TBody, Td, Th, THead, Tr, cn } from '@/components/ui';
 import DateRange from '@/components/DateRange';
 import SlabStockTable from '@/components/insights/SlabStockTable';
-import { MovementBadge, RefLink } from '@/components/insights/common';
+import { CardTableSkeleton, MovementBadge, RefLink, StatStripSkeleton, TitleWithSpinner, staleCls } from '@/components/insights/common';
 import { toast } from 'sonner';
 
 export default function LedgerDetailPage() {
@@ -25,7 +25,7 @@ export default function LedgerDetailPage() {
   useEffect(() => setPage(1), [from, to, movement]);
 
   const params = { from, to, movement: movement || undefined };
-  const { data, error, isLoading, mutate } = useApi<LedgerDetail>(id ? `/ledger/locations/${id}` : null, { ...params, page, pageSize: 50 }, { keepPreviousData: true, refreshInterval: LIVE_REFRESH });
+  const { data, error, isLoading, isValidating, mutate } = useApi<LedgerDetail>(id ? `/ledger/locations/${id}` : null, { ...params, page, pageSize: 50 }, { keepPreviousData: true, refreshInterval: LIVE_REFRESH });
 
   const loc = data?.location;
   const slabs = data?.slabs ?? [];
@@ -35,6 +35,10 @@ export default function LedgerDetailPage() {
   const sold = slabs.reduce((a, s) => a + Number(s.sold || 0), 0);
   const dispatched = slabs.reduce((a, s) => a + Number(s.dispatched || 0), 0);
   const mrp = slabs.reduce((a, s) => a + Number(s.stock_value_mrp || 0), 0);
+  // keepPreviousData: when the filters/page change we still hold the previous page — fade it instead of blanking
+  const stale = isLoading && !!data;
+  const refreshing = isValidating && !!data;
+  const wrongLoc = !!loc && String(loc.id) !== String(id);
 
   const exportCsv = async () => {
     setExporting(true);
@@ -55,18 +59,25 @@ export default function LedgerDetailPage() {
 
   return (
     <div>
-      <Link href="/ledger" className="mb-3 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700">
+      <Link href="/ledger" className="mb-3 inline-flex items-center gap-1 rounded-full text-[13px] font-medium text-slate-500 transition hover:text-brand-700">
         <ArrowLeft className="h-4 w-4" /> All locations
       </Link>
 
       {error && !data ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
-      ) : isLoading || !data || !loc ? (
-        <LoadingBlock />
+      ) : !data || !loc || wrongLoc ? (
+        <div className="space-y-5">
+          <div className="mb-7 space-y-2.5">
+            <Skeleton className="h-7 w-64" />
+            <Skeleton className="h-4 w-80" />
+          </div>
+          <StatStripSkeleton cells={4} />
+          <CardTableSkeleton rows={6} cols={8} />
+          <CardTableSkeleton rows={8} cols={7} />
+        </div>
       ) : (
-        <div className="space-y-6">
+        <div className="animate-fade space-y-5">
           <PageHeader
-            icon={<BookOpenCheck className="h-5 w-5" />}
             title={loc.name}
             subtitle={
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -87,22 +98,20 @@ export default function LedgerDetailPage() {
             }
           />
 
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <StatCard label="Received" value={num(received)} sub="Stock-in + transfers in" tone="slate" />
-            {loc.type === 'WAREHOUSE' ? <StatCard label="Dispatched" value={num(dispatched)} sub="Transfers out" tone="blue" /> : <StatCard label="Sold" value={num(sold)} sub="Net of returns" tone="blue" />}
-            <StatCard label="In stock" value={num(inStock)} sub="Live piece count" tone="green" />
-            <StatCard label="Stock value" value={inr(mrp)} sub="At MRP" />
-          </div>
+          <StatStrip className="mb-0">
+            <StatCell label="Received" value={num(received)} sub="Stock-in + transfers in" />
+            {loc.type === 'WAREHOUSE' ? <StatCell label="Dispatched" value={num(dispatched)} sub="Transfers out" /> : <StatCell label="Sold" value={num(sold)} sub="Net of returns" />}
+            <StatCell label="In stock" value={num(inStock)} sub="Live piece count" />
+            <StatCell label="Stock value" value={inr(mrp)} sub="At MRP" />
+          </StatStrip>
 
-          <div className="space-y-6">
-            <SlabStockTable title="Sarees" rows={slabs.filter((s) => s.category_code === 'S')} locationId={loc.id} showCost={showCost} />
-            <SlabStockTable title="Churidars" rows={slabs.filter((s) => s.category_code === 'C')} locationId={loc.id} showCost={showCost} />
-          </div>
+          <SlabStockTable title="Sarees" rows={slabs.filter((s) => s.category_code === 'S')} locationId={loc.id} showCost={showCost} />
+          <SlabStockTable title="Churidars" rows={slabs.filter((s) => s.category_code === 'C')} locationId={loc.id} showCost={showCost} />
 
           <Card padded={false}>
             <div className="px-5 pt-5">
               <CardHeader
-                title="Movement history"
+                title={<TitleWithSpinner refreshing={refreshing}>Movement history</TitleWithSpinner>}
                 subtitle="Every stock movement at this location"
                 actions={
                   <Button variant="outline" size="sm" icon={<Download className="h-4 w-4" />} onClick={exportCsv} loading={exporting}>
@@ -110,7 +119,7 @@ export default function LedgerDetailPage() {
                   </Button>
                 }
               />
-              <div className="mb-4 flex flex-wrap items-center gap-3">
+              <div className="mb-4 flex flex-wrap items-center gap-2.5">
                 <DateRange
                   from={from}
                   to={to}
@@ -130,10 +139,10 @@ export default function LedgerDetailPage() {
               </div>
             </div>
             {!data.movements.data.length ? (
-              <EmptyState title="No movements in this period" />
+              stale ? <TableSkeleton rows={6} cols={8} /> : <EmptyState title="No movements in this period" description="Try a wider date range or a different movement type." />
             ) : (
               <>
-                <Table>
+                <Table className={staleCls(stale)}>
                   <THead>
                     <tr>
                       <Th>Date</Th>
@@ -149,7 +158,7 @@ export default function LedgerDetailPage() {
                   <TBody>
                     {data.movements.data.map((m) => (
                       <Tr key={m.id}>
-                        <Td className="text-xs">{fmtDateTime(m.created_at)}</Td>
+                        <Td className="text-xs text-slate-500">{fmtDateTime(m.created_at)}</Td>
                         <Td>
                           <MovementBadge movement={m.movement} qty={m.qty} />
                         </Td>

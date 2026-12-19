@@ -3,14 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "next dev --turbopack -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
     "lint": "next lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev:webpack": "next dev -p 3000"
   },
   "dependencies": {
     "clsx": "^2.1.1",
+    "geist": "^1.10.0",
     "jsbarcode": "^3.11.6",
     "lucide-react": "^0.468.0",
     "next": "^15.5.31",

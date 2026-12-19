@@ -1,23 +1,25 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
-import { Network, Star } from 'lucide-react';
+import { Fragment, useMemo, useState, type CSSProperties } from 'react';
+import { Star } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useApi, LIVE_REFRESH } from '@/lib/hooks';
 import { num, LOCATION_TYPE_LABEL } from '@/lib/format';
 import { sortWithinCategory, type Availability } from '@/lib/insights';
-import { Card, EmptyState, ErrorBox, LoadingBlock, PageHeader, Select, Table, THead, Th, TBody, Tr, Td, Toggle, cn } from '@/components/ui';
+import { Card, EmptyState, ErrorBox, PageHeader, Select, Table, TableSkeleton, THead, Th, TBody, Tr, Td, Toggle, cn } from '@/components/ui';
+import { FilterBar, LiveIndicator } from '@/components/insights/common';
 
 const TYPE_ORDER: Record<string, number> = { WAREHOUSE: 0, COMPANY_STORE: 1, FRANCHISE: 2, WHOLESALE: 3 };
 
-/** Heat shading for a cell relative to the row max (single maroon hue, light→dark). */
-function heat(qty: number, max: number) {
-  if (qty <= 0 || max <= 0) return '';
+/** Soft maroon tint for a cell relative to the row max (single hue, light→dark; text always readable). */
+function heatStyle(qty: number, max: number): { className: string; style?: CSSProperties } {
+  if (qty <= 0 || max <= 0) return { className: '' };
   const r = qty / max;
-  if (r > 0.75) return 'bg-brand-200 text-brand-950 font-semibold';
-  if (r > 0.5) return 'bg-brand-100 text-brand-900 font-semibold';
-  if (r > 0.25) return 'bg-brand-50 text-brand-900';
-  return 'bg-brand-50/50 text-slate-800';
+  const alpha = 0.05 + r * 0.2; // 0.05 … 0.25 of brand-700
+  return {
+    className: r > 0.5 ? 'font-semibold text-brand-900' : 'font-medium text-slate-800',
+    style: { backgroundColor: `rgb(134 29 66 / ${alpha.toFixed(3)})` },
+  };
 }
 
 export default function AvailabilityPage() {
@@ -25,7 +27,8 @@ export default function AvailabilityPage() {
   const myLoc = user?.location_id ?? null;
   const [category, setCategory] = useState<'' | 'S' | 'C'>('');
   const [onlyMissing, setOnlyMissing] = useState(false);
-  const { data, error, isLoading, mutate } = useApi<Availability>('/stock/availability', undefined, { refreshInterval: LIVE_REFRESH });
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const { data, error, isValidating, mutate } = useApi<Availability>('/stock/availability', undefined, { refreshInterval: LIVE_REFRESH, onSuccess: () => setUpdatedAt(Date.now()) });
 
   const locations = useMemo(
     () => {
@@ -53,40 +56,39 @@ export default function AvailabilityPage() {
   return (
     <div>
       <PageHeader
-        icon={<Network className="h-5 w-5" />}
         title="Branch Availability"
         subtitle="Out of stock here? See which branch or the warehouse has the price slab right now."
-        actions={
-          <>
-            <Select value={category} onChange={(e) => setCategory(e.target.value as '' | 'S' | 'C')} className="w-40">
-              <option value="">All categories</option>
-              <option value="S">Sarees</option>
-              <option value="C">Churidars</option>
-            </Select>
-            {myLoc && <Toggle checked={onlyMissing} onChange={setOnlyMissing} label="Only slabs out of stock at my location" />}
-          </>
-        }
+        actions={<LiveIndicator updatedAt={updatedAt} validating={isValidating && !!data} />}
       />
 
+      <FilterBar>
+        <Select value={category} onChange={(e) => setCategory(e.target.value as '' | 'S' | 'C')} className="w-44">
+          <option value="">All categories</option>
+          <option value="S">Sarees</option>
+          <option value="C">Churidars</option>
+        </Select>
+        {myLoc && <Toggle checked={onlyMissing} onChange={setOnlyMissing} label="Only slabs out of stock at my location" />}
+      </FilterBar>
+
       <Card padded={false}>
-        {error ? (
+        {error && !data ? (
           <div className="p-5">
             <ErrorBox error={error} onRetry={() => mutate()} />
           </div>
-        ) : isLoading || !data ? (
-          <LoadingBlock />
+        ) : !data ? (
+          <TableSkeleton rows={8} cols={6} />
         ) : !groups.length ? (
           <EmptyState title={onlyMissing ? 'Nothing is out of stock at your location' : 'No slabs to show'} />
         ) : (
           <Table>
             <THead>
               <tr>
-                <Th className="sticky left-0 z-10 bg-slate-50">Price slab</Th>
+                <Th className="sticky left-0 z-10 bg-[#f8f7f5]">Price slab</Th>
                 {locations.map((l) => (
-                  <Th key={l.id} align="center" className={cn(l.id === myLoc && 'bg-brand-50 text-brand-800')}>
+                  <Th key={l.id} align="center" className={cn(l.id === myLoc && 'bg-brand-700/[0.06]')}>
                     <div className="normal-case tracking-normal">
-                      <div className="text-xs font-semibold text-slate-800">{l.name}</div>
-                      <div className="text-[10px] font-normal text-slate-500">
+                      <div className={cn('text-[12.5px] font-semibold', l.id === myLoc ? 'text-brand-800' : 'text-slate-800')}>{l.name}</div>
+                      <div className="text-[10.5px] font-medium text-slate-500">
                         {l.id === myLoc ? 'Your location' : LOCATION_TYPE_LABEL[l.type] ?? l.type}
                       </div>
                     </div>
@@ -98,16 +100,16 @@ export default function AvailabilityPage() {
             <TBody>
               {groups.map((g) => (
                 <Fragment key={g.code}>
-                  <tr className="bg-slate-50/70">
-                    <td colSpan={locations.length + 2} className="sticky left-0 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <tr className="bg-[#fbfaf9]">
+                    <td colSpan={locations.length + 2} className="sticky left-0 border-b border-slate-200 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">
                       {g.name}
                     </td>
                   </tr>
                   {g.rows.map((r) => {
                     const max = Math.max(0, ...locations.map((l) => Number(r.by_location[String(l.id)] || 0)));
                     return (
-                      <Tr key={r.price_slab_id} className={cn(r.is_highlight && 'bg-gold-50/70')}>
-                        <Td className={cn('sticky left-0 z-10', r.is_highlight ? 'bg-gold-50' : 'bg-white')}>
+                      <Tr key={r.price_slab_id} className={cn(r.is_highlight && 'bg-gold-50/60')}>
+                        <Td className={cn('sticky left-0 z-10 py-2', r.is_highlight ? 'bg-gold-50' : 'bg-white')}>
                           <span className={cn('inline-flex items-center gap-1 font-semibold tabular-nums', r.is_highlight ? 'text-gold-800' : 'text-slate-900')}>
                             {r.is_highlight && <Star className="h-3.5 w-3.5 text-gold-500" fill="currentColor" />}₹{Number(r.price).toLocaleString('en-IN')}
                           </span>
@@ -115,9 +117,16 @@ export default function AvailabilityPage() {
                         {locations.map((l) => {
                           const q = Number(r.by_location[String(l.id)] || 0);
                           const isStoreCol = l.type !== 'WAREHOUSE';
+                          const h = heatStyle(q, max);
                           return (
-                            <Td key={l.id} align="center" className={cn('tabular-nums', l.id === myLoc && 'ring-1 ring-inset ring-brand-200', heat(q, max))}>
-                              {q > 0 ? num(q) : <span className={isStoreCol ? 'text-red-400' : 'text-slate-300'}>—</span>}
+                            <Td key={l.id} align="center" className={cn('px-2 py-2 tabular-nums', l.id === myLoc && 'bg-brand-700/[0.025]')}>
+                              {q > 0 ? (
+                                <span className={cn('inline-flex h-7 min-w-[2.75rem] items-center justify-center rounded-md px-2 text-[13px]', h.className)} style={h.style}>
+                                  {num(q)}
+                                </span>
+                              ) : (
+                                <span className={cn('text-[13px]', isStoreCol ? 'text-red-400' : 'text-slate-300')}>—</span>
+                              )}
                             </Td>
                           );
                         })}
@@ -129,8 +138,8 @@ export default function AvailabilityPage() {
                   })}
                 </Fragment>
               ))}
-              <tr className="bg-slate-50 font-semibold">
-                <Td className="sticky left-0 z-10 bg-slate-50 font-semibold text-slate-900">Total pieces</Td>
+              <tr className="bg-[#f8f7f5]">
+                <Td className="sticky left-0 z-10 bg-[#f8f7f5] text-[11px] font-bold uppercase tracking-[0.07em] text-slate-500">Total pieces</Td>
                 {locations.map((l) => (
                   <Td key={l.id} align="center" className="font-semibold text-slate-900">
                     {num(colTotals[l.id] ?? 0)}
@@ -147,15 +156,15 @@ export default function AvailabilityPage() {
       {data && (
         <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-500">
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3 w-5 rounded bg-brand-50/50 ring-1 ring-slate-200" /> few
+            <span className="inline-block h-3.5 w-6 rounded" style={{ backgroundColor: 'rgb(134 29 66 / 0.06)' }} /> few
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block h-3 w-5 rounded bg-brand-200" /> most in row
+            <span className="inline-block h-3.5 w-6 rounded" style={{ backgroundColor: 'rgb(134 29 66 / 0.25)' }} /> most in row
           </span>
           <span>
             <span className="text-red-400">—</span> out of stock at a store
           </span>
-          {myIsStore && <span>Your location column is outlined.</span>}
+          {myIsStore && <span>Your location column is tinted.</span>}
         </div>
       )}
     </div>

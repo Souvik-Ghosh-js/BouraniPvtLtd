@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { mutate as globalMutate } from 'swr';
 import { toast } from 'sonner';
-import { Settings as SettingsIcon, Building, SlidersHorizontal, MessageCircle, Tags, Plus, Save, Star, CheckCircle2, Link2 } from 'lucide-react';
+import { Building, SlidersHorizontal, MessageCircle, Tags, Plus, Save, Star, CheckCircle2, Link2, Loader2 } from 'lucide-react';
 import RoleGate from '@/components/RoleGate';
-import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, LoadingBlock, PageHeader, Select, SlabChip, Table, TBody, Td, Textarea, Th, THead, Toggle, Tr, cn } from '@/components/ui';
+import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, PageHeader, Select, Skeleton, SlabChip, Table, TableSkeleton, TBody, Td, Textarea, Th, THead, Toggle, Tr, cn } from '@/components/ui';
 import { useApi, useMeta } from '@/lib/hooks';
 import { api, errMsg } from '@/lib/api';
 import type { Settings, Slab } from '@/lib/types';
@@ -43,7 +43,7 @@ function toForm(s: Settings): SettingsForm {
 }
 
 function SettingsInner() {
-  const { data, error, isLoading, mutate } = useApi<Settings>('/settings', undefined, { revalidateOnFocus: false });
+  const { data, error, mutate } = useApi<Settings>('/settings', undefined, { revalidateOnFocus: false });
   const [f, setF] = useState<SettingsForm | null>(null);
   const [saving, setSaving] = useState<'company' | 'ops' | null>(null);
 
@@ -89,14 +89,14 @@ function SettingsInner() {
 
   return (
     <div>
-      <PageHeader icon={<SettingsIcon className="h-5 w-5" />} title="Settings" subtitle="Company details, operational rules and price slabs" />
+      <PageHeader title="Settings" subtitle="Company details, operational rules and price slabs" />
 
-      {error ? (
+      {error && !data ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
-      ) : isLoading || !f || !data ? (
-        <LoadingBlock />
+      ) : !f || !data ? (
+        <SettingsSkeleton />
       ) : (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <div className="grid animate-fade grid-cols-1 gap-5 xl:grid-cols-2">
           <Card>
             <CardHeader
               title={
@@ -130,7 +130,7 @@ function SettingsInner() {
             </div>
           </Card>
 
-          <div className="space-y-6">
+          <div className="space-y-5">
             <Card>
               <CardHeader
                 title={
@@ -168,7 +168,7 @@ function SettingsInner() {
                 subtitle="How invoices are shared with customers"
               />
               {data.whatsapp_enabled ? (
-                <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
+                <div className="flex items-start gap-3 rounded-xl border border-emerald-200/70 bg-emerald-50 p-4">
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                   <div className="text-sm">
                     <Badge tone="green">Cloud API connected</Badge>
@@ -176,7 +176,7 @@ function SettingsInner() {
                   </div>
                 </div>
               ) : (
-                <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+                <div className="flex items-start gap-3 rounded-xl border border-amber-200/70 bg-[#fdf3e1] p-4">
                   <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                   <div className="text-sm">
                     <Badge tone="amber">Using WhatsApp click-to-chat links</Badge>
@@ -199,11 +199,40 @@ function SettingsInner() {
   );
 }
 
+function SettingsSkeleton() {
+  const card = (fields: number) => (
+    <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <Skeleton className="mb-1.5 h-4 w-40" />
+      <Skeleton className="mb-6 h-3 w-56" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {Array.from({ length: fields }).map((_, i) => (
+          <div key={i} className="space-y-2">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-10 w-full rounded-lg" />
+          </div>
+        ))}
+      </div>
+      <div className="mt-5 flex justify-end">
+        <Skeleton className="h-9 w-44 rounded-full" />
+      </div>
+    </div>
+  );
+  return (
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      {card(6)}
+      <div className="space-y-5">
+        {card(3)}
+        <Skeleton className="h-32 w-full rounded-xl" />
+      </div>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ Price slabs */
 
 function SlabsCard() {
   const { meta } = useMeta();
-  const { data: slabs, error, isLoading, mutate } = useApi<Slab[]>('/slabs');
+  const { data: slabs, error, mutate } = useApi<Slab[]>('/slabs');
   const [busy, setBusy] = useState<string | null>(null);
   const [orders, setOrders] = useState<Record<number, string>>({});
   const [newSlab, setNewSlab] = useState<{ category_id: number | ''; price: string; is_highlight: boolean }>({ category_id: '', price: '', is_highlight: false });
@@ -282,7 +311,8 @@ function SlabsCard() {
         subtitle="Every piece is tagged with a fixed MRP slab. Highlighted slabs (★ ₹650 Signature Range) get the gold treatment across the app."
       />
 
-      <div className="mb-5 flex flex-wrap items-end gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50/60 p-4">
+      <div className="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-[#fbfaf9] p-4">
+        <p className="w-full text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Add a price slab</p>
         <Field label="Category">
           <Select value={newSlab.category_id} onChange={(e) => setNewSlab((p) => ({ ...p, category_id: e.target.value ? Number(e.target.value) : '' }))} className="w-40">
             {categories.map((c) => (
@@ -303,19 +333,25 @@ function SlabsCard() {
         </Button>
       </div>
 
-      {error ? (
+      {error && !slabs ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
-      ) : isLoading && !slabs ? (
-        <LoadingBlock />
+      ) : !slabs || !meta ? (
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {[0, 1].map((i) => (
+            <div key={i} className="overflow-hidden rounded-xl border border-slate-200">
+              <TableSkeleton rows={5} cols={4} />
+            </div>
+          ))}
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           {byCat.map(({ cat, rows }) => (
-            <div key={cat.id} className="overflow-hidden rounded-lg border border-slate-200">
-              <div className="flex items-center justify-between bg-slate-50 px-4 py-2.5">
-                <span className="text-sm font-semibold text-slate-800">
+            <div key={cat.id} className="overflow-hidden rounded-xl border border-slate-200">
+              <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3">
+                <span className="text-[13.5px] font-bold text-slate-900">
                   {cat.name} <span className="font-mono text-xs font-normal text-slate-400">({cat.code})</span>
                 </span>
-                <span className="text-xs text-slate-500">{rows.filter((r) => r.is_active).length} active</span>
+                <Badge tone="gray">{rows.filter((r) => r.is_active).length} active</Badge>
               </div>
               <Table>
                 <THead>
@@ -335,13 +371,14 @@ function SlabsCard() {
                     </tr>
                   ) : (
                     rows.map((s) => (
-                      <Tr key={s.id} className={cn(s.is_highlight && 'bg-gold-50/70', !s.is_active && 'opacity-60')}>
+                      <Tr key={s.id} className={cn('transition-opacity', s.is_highlight && 'bg-gold-50/70 hover:bg-gold-50', !s.is_active && 'opacity-60', busy?.endsWith(`-${s.id}`) && 'opacity-50')}>
                         <Td>
                           <SlabChip price={s.price} highlight={s.is_highlight} />
                         </Td>
                         <Td align="center">
-                          <div className="flex justify-center">
+                          <div className="flex items-center justify-center gap-1.5">
                             <Toggle checked={s.is_active} onChange={(v) => busy !== `active-${s.id}` && update(s, { is_active: v }, `active-${s.id}`)} />
+                            {busy === `active-${s.id}` && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
                           </div>
                         </Td>
                         <Td align="center">
@@ -350,13 +387,13 @@ function SlabsCard() {
                             disabled={busy === `hl-${s.id}`}
                             onClick={() => update(s, { is_highlight: !s.is_highlight }, `hl-${s.id}`)}
                             className={cn(
-                              'inline-flex h-8 w-8 items-center justify-center rounded-md transition',
+                              'inline-flex h-8 w-8 items-center justify-center rounded-full transition active:scale-[0.94] disabled:opacity-60',
                               s.is_highlight ? 'bg-gold-100 text-gold-600 hover:bg-gold-200' : 'text-slate-300 hover:bg-slate-100 hover:text-slate-500',
                             )}
                             aria-label={s.is_highlight ? 'Remove highlight' : 'Highlight slab'}
                             title={s.is_highlight ? 'Remove highlight' : 'Highlight slab'}
                           >
-                            <Star className="h-4 w-4" fill={s.is_highlight ? 'currentColor' : 'none'} />
+                            {busy === `hl-${s.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Star className="h-4 w-4" fill={s.is_highlight ? 'currentColor' : 'none'} />}
                           </button>
                         </Td>
                         <Td align="right">

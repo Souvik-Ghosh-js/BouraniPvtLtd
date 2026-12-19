@@ -1,17 +1,16 @@
 'use client';
 
 import { useState } from 'react';
-import { Card, CardHeader, ErrorBox, LoadingBlock, EmptyState, Table, THead, Th, TBody, Tr, Td, StatCard } from '@/components/ui';
+import { Card, CardHeader, ErrorBox, EmptyState, Table, TableSkeleton, THead, Th, TBody, Tr, Td, StatCell, StatStrip } from '@/components/ui';
 import DateRange from '@/components/DateRange';
 import LocationSelect from '@/components/LocationSelect';
 import { DailyCollectionsChart } from '@/components/insights/charts';
-import { ExportButtons } from '@/components/insights/common';
+import { ChartSkeleton, ExportButtons, FilterBar, StatStripSkeleton, TitleWithSpinner, staleCls } from '@/components/insights/common';
 import { useApi } from '@/lib/hooks';
 import { useAuth } from '@/lib/auth';
 import { inr, num, monthStartIST, todayIST, PAYMENT_LABEL } from '@/lib/format';
 import { downloadCsv, type ModeAmounts } from '@/lib/insights';
 import { PAYMENT_MODES } from '@/components/insights/palette';
-import { Banknote, Receipt, Percent, Wallet } from 'lucide-react';
 
 type Row = { location_id: number; location_name: string; bills: number; qty: number; discount: number; net: number } & ModeAmounts;
 interface CollectionsRes {
@@ -26,7 +25,10 @@ export default function CollectionsTab() {
   const [from, setFrom] = useState(monthStartIST());
   const [to, setTo] = useState(todayIST());
   const [loc, setLoc] = useState<number | ''>('');
-  const { data, error, isLoading, mutate } = useApi<CollectionsRes>('/reports/collections', { from, to, location_id: isStore ? undefined : loc || undefined });
+  const { data, error, isLoading, isValidating, mutate } = useApi<CollectionsRes>('/reports/collections', { from, to, location_id: isStore ? undefined : loc || undefined });
+
+  const stale = isLoading && !!data;
+  const refreshing = isValidating && !!data;
 
   const exportCsv = () => {
     if (!data) return;
@@ -37,45 +39,49 @@ export default function CollectionsTab() {
   };
 
   return (
-    <div className="space-y-5">
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <DateRange
-              from={from}
-              to={to}
-              onChange={(f, t) => {
-                setFrom(f);
-                setTo(t);
-              }}
-            />
-            {!isStore && <LocationSelect value={loc} onChange={setLoc} allLabel="All locations" className="w-56" />}
-          </div>
-          <ExportButtons onExport={exportCsv} disabled={!data?.rows.length} />
-        </div>
-      </Card>
+    <div>
+      <FilterBar actions={<ExportButtons onExport={exportCsv} disabled={!data?.rows.length} />}>
+        <DateRange
+          from={from}
+          to={to}
+          onChange={(f, t) => {
+            setFrom(f);
+            setTo(t);
+          }}
+        />
+        {!isStore && <LocationSelect value={loc} onChange={setLoc} allLabel="All locations" className="w-56" />}
+      </FilterBar>
 
-      {error ? (
+      {error && !data ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
-      ) : isLoading || !data ? (
-        <LoadingBlock />
-      ) : (
-        <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <StatCard label="Net collection" value={inr(data.totals.net)} sub={`${num(data.totals.bills)} bills`} icon={<Wallet className="h-5 w-5" />} />
-            <StatCard label="Pieces sold" value={num(data.totals.qty)} icon={<Receipt className="h-5 w-5" />} tone="blue" />
-            <StatCard label="Cash in hand" value={inr(data.totals.CASH)} sub={`UPI ${inr(data.totals.UPI)} · Card ${inr(data.totals.CARD)}`} icon={<Banknote className="h-5 w-5" />} tone="green" />
-            <StatCard label="Discounts given" value={inr(data.totals.discount)} sub={`Credit notes redeemed ${inr(data.totals.CREDIT_NOTE)}`} icon={<Percent className="h-5 w-5" />} tone="slate" />
-          </div>
-
+      ) : !data ? (
+        <div className="space-y-5">
+          <StatStripSkeleton cells={4} />
           <Card>
             <CardHeader title="Daily collections by payment mode" subtitle="Stacked by mode; hover a day for the breakdown" />
+            <ChartSkeleton height={290} />
+          </Card>
+          <Card padded={false}>
+            <TableSkeleton rows={6} cols={9} />
+          </Card>
+        </div>
+      ) : (
+        <div className={`space-y-5 ${staleCls(stale)}`}>
+          <StatStrip className="mb-0">
+            <StatCell label="Net collection" value={inr(data.totals.net)} sub={`${num(data.totals.bills)} bills`} />
+            <StatCell label="Pieces sold" value={num(data.totals.qty)} />
+            <StatCell label="Cash in hand" value={inr(data.totals.CASH)} sub={`UPI ${inr(data.totals.UPI)} · Card ${inr(data.totals.CARD)}`} />
+            <StatCell label="Discounts given" value={inr(data.totals.discount)} sub={`Credit notes redeemed ${inr(data.totals.CREDIT_NOTE)}`} />
+          </StatStrip>
+
+          <Card>
+            <CardHeader title={<TitleWithSpinner refreshing={refreshing}>Daily collections by payment mode</TitleWithSpinner>} subtitle="Stacked by mode; hover a day for the breakdown" />
             {data.daily.length ? <DailyCollectionsChart daily={data.daily} /> : <EmptyState title="No sales in this period" />}
           </Card>
 
           <Card padded={false}>
             <div className="px-5 pt-5">
-              <CardHeader title="Collections by location" />
+              <CardHeader title="Collections by location" subtitle={`${data.rows.length} location${data.rows.length === 1 ? '' : 's'}`} />
             </div>
             {data.rows.length === 0 ? (
               <EmptyState title="No collections" description="No completed bills in the selected range." />
@@ -98,7 +104,7 @@ export default function CollectionsTab() {
                 <TBody>
                   {data.rows.map((r) => (
                     <Tr key={r.location_id}>
-                      <Td className="font-medium text-slate-900">{r.location_name}</Td>
+                      <Td className="font-semibold text-slate-900">{r.location_name}</Td>
                       <Td align="right">{num(r.bills)}</Td>
                       <Td align="right">{num(r.qty)}</Td>
                       {PAYMENT_MODES.map((m) => (
@@ -114,8 +120,8 @@ export default function CollectionsTab() {
                       </Td>
                     </Tr>
                   ))}
-                  <tr className="bg-slate-50">
-                    <Td className="font-semibold text-slate-900">Total</Td>
+                  <tr className="bg-[#f8f7f5]">
+                    <Td className="text-[11px] font-bold uppercase tracking-[0.07em] text-slate-500">Total</Td>
                     <Td align="right" className="font-semibold">{num(data.totals.bills)}</Td>
                     <Td align="right" className="font-semibold">{num(data.totals.qty)}</Td>
                     {PAYMENT_MODES.map((m) => (
@@ -130,7 +136,7 @@ export default function CollectionsTab() {
               </Table>
             )}
           </Card>
-        </>
+        </div>
       )}
     </div>
   );

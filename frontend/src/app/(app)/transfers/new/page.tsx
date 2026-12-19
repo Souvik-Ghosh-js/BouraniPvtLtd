@@ -8,6 +8,7 @@ import LocationSelect from '@/components/LocationSelect';
 import RoleGate from '@/components/RoleGate';
 import ScanInput from '@/components/ScanInput';
 import SlabPicker from '@/components/SlabPicker';
+import { startProgress } from '@/components/TopProgress';
 import { Badge, Button, Card, CardHeader, Field, Input, Modal, PageHeader, SlabChip, Textarea } from '@/components/ui';
 import { BackLink, ScannedList, SlabSummaryPanel } from '@/components/ops/shared';
 import type { TransferDetail } from '@/components/ops/types';
@@ -83,6 +84,7 @@ function NewTransfer() {
   };
 
   const dispatch = async () => {
+    if (busy) return;
     setBusy(true);
     try {
       const t = await api.post<TransferDetail>('/transfers', {
@@ -94,6 +96,7 @@ function NewTransfer() {
       });
       setDone(true);
       toast.success(`Challan ${t.challan_no} created · ${num(t.total_qty)} pcs dispatched`);
+      startProgress();
       router.push(`/transfers/${t.id}`);
     } catch (e) {
       toastErr(e);
@@ -104,7 +107,7 @@ function NewTransfer() {
   return (
     <div>
       <BackLink href="/transfers" label="All challans" />
-      <PageHeader title="New Dispatch" subtitle="Scan every piece going out — a delivery challan is generated automatically" icon={<Truck className="h-5 w-5" />} />
+      <PageHeader title="New Dispatch" subtitle="Scan every piece going out — a delivery challan is generated automatically" />
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="min-w-0 space-y-4">
@@ -113,19 +116,21 @@ function NewTransfer() {
               <Field label="From">
                 {isAdmin ? <LocationSelect value={fromId} onChange={changeFrom} /> : <Input value={fromLoc ? `${fromLoc.name} (${fromLoc.code})` : user?.location_name ?? ''} disabled />}
               </Field>
-              <ArrowRight className="mx-auto mb-2.5 hidden h-5 w-5 text-slate-400 md:block" />
+              <span className="mx-auto mb-1 hidden h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-500 md:flex">
+                <ArrowRight className="h-4 w-4" />
+              </span>
               <Field label="To (destination)" required>
                 <LocationSelect value={toId} onChange={setToId} excludeId={fromId || null} allLabel="Select destination…" />
               </Field>
             </div>
             {toLoc && (
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-3 animate-fade rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 {LOCATION_TYPE_LABEL[toLoc.type]} · {[toLoc.owner_name, toLoc.city, toLoc.phone].filter(Boolean).join(' · ')}
               </p>
             )}
           </Card>
 
-          <Card className="space-y-3">
+          <Card className="relative z-20 space-y-3 !overflow-visible">
             <ScanInput onScan={onScan} searchParams={{ location_id: fromId || null }} disabled={!fromId} />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-slate-500">
@@ -138,9 +143,9 @@ function NewTransfer() {
           </Card>
 
           <Card padded={false}>
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
               <div className="flex items-center gap-2">
-                <h3 className="font-semibold text-slate-900">Scanned pieces</h3>
+                <h3 className="text-[14.5px] font-bold text-slate-900">Scanned pieces</h3>
                 <Badge tone="brand">{items.length}</Badge>
                 <span className="text-xs text-slate-400">latest first</span>
               </div>
@@ -154,7 +159,7 @@ function NewTransfer() {
           </Card>
         </div>
 
-        <div className="space-y-4 xl:sticky xl:top-24 xl:self-start">
+        <div className="space-y-4 xl:sticky xl:top-20 xl:self-start">
           <SlabSummaryPanel rows={summary} title="Dispatching" emptyText="Scan pieces to build the challan" />
           <Card>
             <CardHeader title="Challan details" />
@@ -165,7 +170,7 @@ function NewTransfer() {
               <Field label="Notes">
                 <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} placeholder="Driver name, bundle count…" />
               </Field>
-              <Button size="xl" className="w-full" icon={<Truck className="h-5 w-5" />} disabled={!items.length || !toId || !fromId} onClick={() => setConfirmOpen(true)}>
+              <Button size="xl" className="w-full" icon={<Truck className="h-5 w-5" />} disabled={!items.length || !toId || !fromId || busy} onClick={() => setConfirmOpen(true)}>
                 Dispatch {items.length ? `${num(items.length)} pcs` : ''}
               </Button>
               {!toId && items.length > 0 && <p className="text-center text-xs text-amber-700">Select a destination to dispatch</p>}
@@ -178,22 +183,22 @@ function NewTransfer() {
 
       <Modal
         open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
+        onClose={() => !busy && setConfirmOpen(false)}
         title="Confirm dispatch"
         footer={
           <>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>Back</Button>
+            <Button variant="outline" onClick={() => setConfirmOpen(false)} disabled={busy}>Back</Button>
             <Button onClick={dispatch} loading={busy} icon={<Truck className="h-4 w-4" />}>Create challan</Button>
           </>
         }
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-center gap-3 rounded-lg bg-slate-50 p-3 text-sm font-semibold text-slate-900">
+          <div className="flex items-center justify-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-semibold text-slate-900">
             {fromLoc?.name} <ArrowRight className="h-4 w-4 text-slate-400" /> {toLoc?.name}
           </div>
-          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
             {summary.map((r) => (
-              <li key={r.price_slab_id} className="flex items-center justify-between px-3 py-2 text-sm">
+              <li key={r.price_slab_id} className={`flex items-center justify-between px-3.5 py-2 text-[13.5px] ${r.is_highlight ? 'bg-gold-50/70' : ''}`}>
                 <SlabChip size="sm" label={r.slab_label} price={r.price} highlight={r.is_highlight} />
                 <span className="tabular-nums">
                   <b>{r.qty}</b> pcs · {inr(r.amount)}
@@ -201,8 +206,8 @@ function NewTransfer() {
               </li>
             ))}
           </ul>
-          <div className="flex justify-between text-base font-semibold">
-            <span>Total</span>
+          <div className="flex items-baseline justify-between text-base font-bold">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Total</span>
             <span className="tabular-nums">
               {num(items.length)} pcs · {inr(summary.reduce((a, r) => a + r.amount, 0))}
             </span>

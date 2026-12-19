@@ -2,15 +2,16 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { Boxes, PackageCheck, ShoppingBag, Star, IndianRupee, List } from 'lucide-react';
+import { List } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useApi, useMeta } from '@/lib/hooks';
 import { inr, num } from '@/lib/format';
 import { qs } from '@/lib/api';
 import type { StockSummary } from '@/lib/insights';
-import { Button, ErrorBox, LoadingBlock, PageHeader, StatCard } from '@/components/ui';
+import { Button, ErrorBox, PageHeader, StatCell, StatStrip } from '@/components/ui';
 import LocationSelect from '@/components/LocationSelect';
 import SlabStockTable from '@/components/insights/SlabStockTable';
+import { CardTableSkeleton, StatStripSkeleton } from '@/components/insights/common';
 
 export default function InventoryPage() {
   const { user } = useAuth();
@@ -28,11 +29,12 @@ export default function InventoryPage() {
   const hlStock = hl.reduce((a, s) => a + Number(s.in_stock || 0), 0);
   const hlSold = hl.reduce((a, s) => a + Number(s.sold || 0), 0);
   const showCost = slabs.some((s) => s.stock_value_cost !== null && s.stock_value_cost !== undefined);
+  // location switched: previous location's numbers stay on screen (faded) until the new ones arrive
+  const refreshing = isLoading && !!data;
 
   return (
     <div>
       <PageHeader
-        icon={<Boxes className="h-5 w-5" />}
         title="Price-Slab Stock"
         subtitle={`Received, dispatched, sold and live stock per price slab · ${locName}`}
         actions={
@@ -47,28 +49,36 @@ export default function InventoryPage() {
         }
       />
 
-      {error ? (
+      {error && !data ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
-      ) : isLoading || !data ? (
-        <LoadingBlock />
+      ) : !data ? (
+        <div className="space-y-5">
+          <StatStripSkeleton cells={4} />
+          <CardTableSkeleton rows={8} cols={8} />
+          <CardTableSkeleton rows={5} cols={8} />
+        </div>
       ) : (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="In stock" value={`${num(data.totals.in_stock)} pcs`} sub={`${num(saree.reduce((a, s) => a + s.in_stock, 0))} sarees · ${num(churidar.reduce((a, s) => a + s.in_stock, 0))} churidars`} icon={<PackageCheck className="h-5 w-5" />} tone="green" />
-            <StatCard
-              label="Stock value"
+        <div className="animate-fade space-y-5">
+          <StatStrip className="mb-0">
+            <StatCell
+              label="In stock"
+              value={`${num(data.totals.in_stock)} pcs`}
+              sub={`${num(saree.reduce((a, s) => a + s.in_stock, 0))} sarees · ${num(churidar.reduce((a, s) => a + s.in_stock, 0))} churidars`}
+            />
+            <StatCell
+              label="Stock value (MRP)"
               value={inr(data.totals.stock_value_mrp)}
               sub={data.totals.stock_value_cost !== null && data.totals.stock_value_cost !== undefined ? `Cost ${inr(data.totals.stock_value_cost)}` : 'At MRP'}
-              icon={<IndianRupee className="h-5 w-5" />}
             />
-            <StatCard label="Sold (all time)" value={`${num(data.totals.sold)} pcs`} sub={`${num(data.totals.received)} received · ${num(data.totals.dispatched)} dispatched`} icon={<ShoppingBag className="h-5 w-5" />} tone="blue" />
-            <StatCard label="₹650 Signature range" value={`${num(hlStock)} pcs`} sub={`${num(hlSold)} sold so far`} icon={<Star className="h-5 w-5" fill="currentColor" />} tone="gold" highlight />
-          </div>
+            <StatCell label="Sold (all time)" value={`${num(data.totals.sold)} pcs`} sub={`${num(data.totals.received)} received · ${num(data.totals.dispatched)} dispatched`} />
+            <StatCell label="₹650 Signature range" value={`${num(hlStock)} pcs`} sub={`${num(hlSold)} sold so far`} highlight />
+          </StatStrip>
 
-          <SlabStockTable title="Sarees" rows={saree} locationId={effectiveLoc} showCost={showCost} />
-          <SlabStockTable title="Churidars" rows={churidar} locationId={effectiveLoc} showCost={showCost} />
-          <p className="text-xs text-slate-500">
-            <b>Received</b> = stock-in + transfers in{!effectiveLoc && ' (whole network: purchases only)'}. <b>Sold</b> = sales net of customer returns and cancellations. <b>In stock</b> is the live piece count.
+          <SlabStockTable title="Sarees" rows={saree} locationId={effectiveLoc} showCost={showCost} refreshing={refreshing} />
+          <SlabStockTable title="Churidars" rows={churidar} locationId={effectiveLoc} showCost={showCost} refreshing={refreshing} />
+          <p className="text-xs leading-relaxed text-slate-500">
+            <b className="font-semibold text-slate-700">Received</b> = stock-in + transfers in{!effectiveLoc && ' (whole network: purchases only)'}. <b className="font-semibold text-slate-700">Sold</b> = sales net of customer returns and cancellations.{' '}
+            <b className="font-semibold text-slate-700">In stock</b> is the live piece count.
           </p>
         </div>
       )}
