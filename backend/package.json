@@ -17,7 +17,8 @@
     "seed": "node db/seed.js",
     "seed:demo": "node db/seed-demo.js",
     "seed:demo:local": "cross-env DB_MODE=local node db/seed-demo.js",
-    "local:reset": "node -e \"require('fs').rmSync('local-data',{recursive:true,force:true});console.log('local-data removed')\""
+    "local:reset": "node -e \"require('fs').rmSync('local-data',{recursive:true,force:true});console.log('local-data removed')\"",
+    "test:e2e": "node test/e2e.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

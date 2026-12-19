@@ -54,7 +54,7 @@ function LookupInner() {
     }
   }, []);
 
-  const pushRecent = (it: ItemLookup) => {
+  const pushRecent = useCallback((it: ItemLookup) => {
     setRecent((prev) => {
       const next = [{ id: it.id, serial: it.serial, barcode: it.barcode, slab_label: it.slab_label, mrp: it.mrp, is_highlight: it.is_highlight, status: it.status }, ...prev.filter((p) => p.id !== it.id)].slice(0, 10);
       try {
@@ -64,7 +64,7 @@ function LookupInner() {
       }
       return next;
     });
-  };
+  }, []);
 
   const lookup = useCallback(async (code: string): Promise<boolean> => {
     const c = code.trim();
@@ -85,7 +85,7 @@ function LookupInner() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pushRecent]);
 
   useEffect(() => {
     const code = sp.get('code');

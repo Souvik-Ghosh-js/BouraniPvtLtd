@@ -2,6 +2,7 @@ import type { Config } from 'tailwindcss';
 
 export default {
   content: ['./src/**/*.{ts,tsx}'],
+  safelist: ['text-left', 'text-right', 'text-center'],
   theme: {
     extend: {
       colors: {
