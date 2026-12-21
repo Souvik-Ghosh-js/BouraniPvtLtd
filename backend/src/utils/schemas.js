@@ -33,7 +33,7 @@ export const codeArray = z.array(z.string().trim().min(1).max(40)).max(5000).opt
 export const LOCATION_TYPES = ['WAREHOUSE', 'COMPANY_STORE', 'FRANCHISE', 'WHOLESALE'];
 export const ROLES = ['ADMIN', 'WAREHOUSE', 'STORE'];
 export const PAYMENT_MODES = ['CASH', 'UPI', 'CARD', 'CREDIT_NOTE'];
-export const ITEM_STATUSES = ['IN_STOCK', 'SOLD', 'RETURNED_TO_VENDOR', 'DAMAGED'];
+export const ITEM_STATUSES = ['IN_STOCK', 'SOLD', 'RETURNED_TO_VENDOR', 'DAMAGED', 'WHOLESALE_DISPATCHED'];
 
 export const boolish = z
   .union([z.boolean(), z.literal(0), z.literal(1), z.literal('0'), z.literal('1'), z.literal('true'), z.literal('false')])

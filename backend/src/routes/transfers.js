@@ -58,7 +58,15 @@ router.post(
   validate(createSchema),
   asyncHandler(async (req, res) => {
     const input = { ...req.body };
-    if (!input.from_location_id) {
+    if (req.user.role === 'WAREHOUSE') {
+      if (!req.user.location_id) {
+        throw new HttpError(403, 'Your warehouse account is not assigned to a warehouse location');
+      }
+      if (input.from_location_id && Number(input.from_location_id) !== Number(req.user.location_id)) {
+        throw new HttpError(403, 'Warehouse staff can only dispatch stock from their own warehouse');
+      }
+      input.from_location_id = req.user.location_id;
+    } else if (!input.from_location_id) {
       input.from_location_id = req.user.location_id;
       if (!input.from_location_id) {
         const [wh] = await query("SELECT id FROM locations WHERE type = 'WAREHOUSE' AND is_active = 1 ORDER BY id LIMIT 1");
@@ -77,7 +85,9 @@ router.post(
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
-    const t = await getTransfer(null, Number(req.params.id));
+    const t = await getTransfer(null, Number(req.params.id), {
+      maskOtherForStoreId: req.user.role === 'STORE' ? req.user.location_id : null,
+    });
     if (!t) throw new HttpError(404, 'Transfer not found');
     if (req.user.role === 'STORE') {
       const own = req.user.location_id;

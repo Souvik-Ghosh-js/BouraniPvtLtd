@@ -128,7 +128,7 @@ CREATE TABLE IF NOT EXISTS items (
   unit_cost         DECIMAL(10,2) NOT NULL DEFAULT 0,
   mrp               DECIMAL(10,2) NOT NULL,
   location_id       INT NOT NULL,
-  status            ENUM('IN_STOCK','SOLD','RETURNED_TO_VENDOR','DAMAGED') NOT NULL DEFAULT 'IN_STOCK',
+  status            ENUM('IN_STOCK','SOLD','RETURNED_TO_VENDOR','DAMAGED','WHOLESALE_DISPATCHED') NOT NULL DEFAULT 'IN_STOCK',
   received_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,   -- arrival at warehouse
   last_moved_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,   -- arrival at current location
   sold_at           DATETIME NULL,
@@ -231,12 +231,34 @@ CREATE TABLE IF NOT EXISTS credit_notes (
   sale_return_id   INT NULL,
   amount           DECIMAL(12,2) NOT NULL,
   balance          DECIMAL(12,2) NOT NULL,
-  status           ENUM('ACTIVE','REDEEMED','EXPIRED','CANCELLED') NOT NULL DEFAULT 'ACTIVE',
-  expires_at       DATE NULL,
-  created_by       INT NOT NULL,
-  created_at       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  status               ENUM('ACTIVE','REDEEMED','EXPIRED','CANCELLED') NOT NULL DEFAULT 'ACTIVE',
+  expires_at           DATE NULL,
+  redeemed_location_id INT NULL,
+  redeemed_at          DATETIME NULL,
+  created_by           INT NOT NULL,
+  created_at           DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY ix_cn_phone (customer_phone),
-  CONSTRAINT fk_cn_location FOREIGN KEY (location_id) REFERENCES locations(id)
+  CONSTRAINT fk_cn_location FOREIGN KEY (location_id) REFERENCES locations(id),
+  CONSTRAINT fk_cn_redeemed_loc FOREIGN KEY (redeemed_location_id) REFERENCES locations(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS credit_note_redemptions (
+  id                    INT AUTO_INCREMENT PRIMARY KEY,
+  credit_note_id        INT NOT NULL,
+  sale_id               INT NOT NULL,
+  issued_location_id    INT NOT NULL,
+  redeemed_location_id  INT NOT NULL,
+  amount                DECIMAL(12,2) NOT NULL,
+  status                ENUM('APPLIED','REVERSED') NOT NULL DEFAULT 'APPLIED',
+  created_by            INT NOT NULL,
+  created_at            DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  reversed_at           DATETIME NULL,
+  KEY ix_cnr_cn (credit_note_id),
+  KEY ix_cnr_sale (sale_id),
+  CONSTRAINT fk_cnr_cn FOREIGN KEY (credit_note_id) REFERENCES credit_notes(id),
+  CONSTRAINT fk_cnr_sale FOREIGN KEY (sale_id) REFERENCES sales(id),
+  CONSTRAINT fk_cnr_issued FOREIGN KEY (issued_location_id) REFERENCES locations(id),
+  CONSTRAINT fk_cnr_redeemed FOREIGN KEY (redeemed_location_id) REFERENCES locations(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS sale_payments (
@@ -277,18 +299,23 @@ CREATE TABLE IF NOT EXISTS sale_return_items (
 
 -- ---------------------------------------------------------------- Vendor returns / exchanges
 CREATE TABLE IF NOT EXISTS vendor_returns (
-  id           INT AUTO_INCREMENT PRIMARY KEY,
-  return_no    VARCHAR(30) NOT NULL UNIQUE,
-  vendor_id    INT NOT NULL,
-  location_id  INT NOT NULL,
-  type         ENUM('RETURN','EXCHANGE') NOT NULL DEFAULT 'EXCHANGE',
-  total_qty    INT NOT NULL,
-  total_cost   DECIMAL(12,2) NOT NULL DEFAULT 0,
-  notes        TEXT NULL,
-  created_by   INT NOT NULL,
-  created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  id                      INT AUTO_INCREMENT PRIMARY KEY,
+  return_no               VARCHAR(30) NOT NULL UNIQUE,
+  vendor_id               INT NOT NULL,
+  location_id             INT NOT NULL,
+  type                    ENUM('RETURN','EXCHANGE') NOT NULL DEFAULT 'EXCHANGE',
+  exchange_status         ENUM('NOT_APPLICABLE','PENDING','RECEIVED') NOT NULL DEFAULT 'NOT_APPLICABLE',
+  replacement_purchase_id INT NULL,
+  received_at             DATETIME NULL,
+  received_by             INT NULL,
+  total_qty               INT NOT NULL,
+  total_cost              DECIMAL(12,2) NOT NULL DEFAULT 0,
+  notes                   TEXT NULL,
+  created_by              INT NOT NULL,
+  created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_vr_vendor   FOREIGN KEY (vendor_id)   REFERENCES vendors(id),
-  CONSTRAINT fk_vr_location FOREIGN KEY (location_id) REFERENCES locations(id)
+  CONSTRAINT fk_vr_location FOREIGN KEY (location_id) REFERENCES locations(id),
+  CONSTRAINT fk_vr_rp       FOREIGN KEY (replacement_purchase_id) REFERENCES purchases(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS vendor_return_items (
@@ -329,4 +356,27 @@ CREATE TABLE IF NOT EXISTS item_adjustments (
   created_by   INT NOT NULL,
   created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_adj_item FOREIGN KEY (item_id) REFERENCES items(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ---------------------------------------------------------------- Auth sessions & shared rate limiting
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  token_hash  CHAR(64) NOT NULL UNIQUE,
+  user_id     INT NOT NULL,
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at  DATETIME NOT NULL,
+  revoked_at  DATETIME NULL,
+  ip          VARCHAR(64) NULL,
+  user_agent  VARCHAR(255) NULL,
+  KEY ix_sessions_user (user_id),
+  KEY ix_sessions_exp (expires_at),
+  CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS auth_rate_limits (
+  rate_key      VARCHAR(128) NOT NULL PRIMARY KEY,
+  attempts      INT NOT NULL DEFAULT 0,
+  window_start  DATETIME NOT NULL,
+  blocked_until DATETIME NULL,
+  updated_at    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

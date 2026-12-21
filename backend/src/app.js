@@ -31,11 +31,11 @@ import publicRoutes from './routes/public.js';
 
 export const app = express();
 
-app.set('trust proxy', 1); // behind nginx on Lightsail
+app.set('trust proxy', config.trustProxy); // configurable; defaults to 1 (behind nginx on Lightsail)
 app.disable('x-powered-by');
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-const allowAll = config.corsOrigins.includes('*');
+const allowAll = config.env !== 'production' && config.corsOrigins.includes('*');
 app.use(
   cors({
     origin: (origin, cb) => {

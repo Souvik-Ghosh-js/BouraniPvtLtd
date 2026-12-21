@@ -34,6 +34,9 @@ export async function startLocalDb({ autoSeed = true, signals = true } = {}) {
   if (snapshotExists()) {
     const n = await restoreSnapshot();
     console.log(`[localdb] restored ${n} rows from ${DATA_DIR}`);
+    // Ensure older snapshots without exchange_status mark EXCHANGE notes as PENDING.
+    const { query } = await import('../db.js');
+    await query("UPDATE vendor_returns SET exchange_status = 'PENDING' WHERE type = 'EXCHANGE' AND exchange_status = 'NOT_APPLICABLE'");
   } else if (autoSeed) {
     const { runBaseSeed } = await import('../../db/lib/baseSeed.js');
     await runBaseSeed({ log: (m) => console.log(m) });

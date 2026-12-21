@@ -4,7 +4,7 @@ import { query } from '../db.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 import { validate } from '../middleware/validate.js';
 import { requireRole } from '../middleware/auth.js';
-import { LOCATION_COLS, mapLocation } from '../utils/mappers.js';
+import { LOCATION_COLS, mapLocation, mapLocationPublic } from '../utils/mappers.js';
 import { optStr, boolish, LOCATION_TYPES } from '../utils/schemas.js';
 
 const router = Router();
@@ -22,6 +22,10 @@ router.get(
       `SELECT ${LOCATION_COLS} FROM locations ${includeInactive ? '' : 'WHERE is_active = 1'}
         ORDER BY type = 'WAREHOUSE' DESC, name`,
     );
+    // Keep franchise owner / contact details private to head office and warehouse.
+    if (req.user.role === 'STORE') {
+      return res.json(rows.map((r) => (r.id === req.user.location_id ? mapLocation(r) : mapLocationPublic(r))));
+    }
     res.json(rows.map(mapLocation));
   }),
 );

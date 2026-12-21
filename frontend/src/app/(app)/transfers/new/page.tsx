@@ -126,6 +126,11 @@ function NewTransfer() {
             {toLoc && (
               <p className="mt-3 animate-fade rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 {LOCATION_TYPE_LABEL[toLoc.type]} · {[toLoc.owner_name, toLoc.city, toLoc.phone].filter(Boolean).join(' · ')}
+                {toLoc.type === 'WHOLESALE' && (
+                  <span className="mt-1 block font-semibold text-amber-800">
+                    Wholesale dispatch: items will leave company on-hand inventory and valuation (not added as store stock).
+                  </span>
+                )}
               </p>
             )}
           </Card>
@@ -212,7 +217,11 @@ function NewTransfer() {
               {num(items.length)} pcs · {inr(summary.reduce((a, r) => a + r.amount, 0))}
             </span>
           </div>
-          <p className="text-xs text-slate-500">Stock moves immediately from {fromLoc?.name} to {toLoc?.name}.</p>
+          <p className="text-xs text-slate-500">
+            {toLoc?.type === 'WHOLESALE'
+              ? `These items leave company inventory and valuation immediately upon dispatch to ${toLoc.name}.`
+              : `Stock moves immediately from ${fromLoc?.name} to ${toLoc?.name} and credits ${toLoc?.name}’s ledger.`}
+          </p>
         </div>
       </Modal>
     </div>

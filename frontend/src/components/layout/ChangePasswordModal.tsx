@@ -13,7 +13,9 @@ export default function ChangePasswordModal({ open, onClose }: { open: boolean; 
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (next.length < 8) return toast.error('New password must be at least 8 characters');
+    if (next.length < 10 || !/[a-z]/.test(next) || !/[A-Z]/.test(next) || !/\d/.test(next) || !/[^A-Za-z0-9]/.test(next)) {
+      return toast.error('Use at least 10 characters with uppercase, lowercase, a number, and a special character');
+    }
     if (next !== confirm) return toast.error('Passwords do not match');
     setBusy(true);
     try {
@@ -36,7 +38,7 @@ export default function ChangePasswordModal({ open, onClose }: { open: boolean; 
         <Field label="Current password" required>
           <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </Field>
-        <Field label="New password" required hint="At least 8 characters">
+        <Field label="New password" required hint="10+ chars with uppercase, lowercase, number & symbol">
           <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} required />
         </Field>
         <Field label="Confirm new password" required>

@@ -38,11 +38,15 @@ router.get(
       `SELECT COUNT(*) AS qty, COALESCE(SUM(i.mrp), 0) AS mrp FROM items i WHERE i.status = 'IN_STOCK' ${iLoc}`,
       lp,
     );
-    const [whRow] = await query(
-      `SELECT COUNT(*) AS qty, COALESCE(SUM(i.unit_cost), 0) AS cost
-         FROM items i JOIN locations l ON l.id = i.location_id
-        WHERE i.status = 'IN_STOCK' AND l.type = 'WAREHOUSE'`,
-    );
+    let whRow = null;
+    if (req.user.role !== 'STORE') {
+      const [row] = await query(
+        `SELECT COUNT(*) AS qty, COALESCE(SUM(i.unit_cost), 0) AS cost
+           FROM items i JOIN locations l ON l.id = i.location_id
+          WHERE i.status = 'IN_STOCK' AND l.type = 'WAREHOUSE'`,
+      );
+      whRow = row;
+    }
 
     // Highlight (★) slabs
     const [hlSold] = await query(
@@ -120,7 +124,7 @@ router.get(
     }
 
     const [dead] = await query(
-      `SELECT COUNT(*) AS n FROM items i WHERE i.status = 'IN_STOCK' AND i.last_moved_at < DATE_SUB(?, INTERVAL ? DAY) ${iLoc}`,
+      `SELECT COUNT(*) AS n FROM items i WHERE i.status = 'IN_STOCK' AND i.received_at < DATE_SUB(?, INTERVAL ? DAY) ${iLoc}`,
       [today, settings.dead_stock_days, ...lp],
     );
     const [exch] = await query(
@@ -144,8 +148,8 @@ router.get(
         month_qty: Number(monthRow.qty),
         stock_qty: Number(stockRow.qty),
         stock_value_mrp: round2(stockRow.mrp),
-        warehouse_stock_qty: Number(whRow.qty),
-        warehouse_stock_value_cost: showCost ? round2(whRow.cost) : null,
+        warehouse_stock_qty: whRow ? Number(whRow.qty) : null,
+        warehouse_stock_value_cost: whRow && showCost ? round2(whRow.cost) : null,
         highlight: {
           today_sold: Number(hlSold.today_sold),
           month_sold: Number(hlSold.month_sold),

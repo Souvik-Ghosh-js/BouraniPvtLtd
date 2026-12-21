@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { query } from '../db.js';
 import { asyncHandler, paging, optInt } from '../utils/http.js';
 import { scopedLocation, canSeeCost } from '../middleware/auth.js';
-import { ITEM_SELECT, mapItem, slabLabel } from '../utils/mappers.js';
+import { ITEM_SELECT, mapItem, mapItemForStore, slabLabel } from '../utils/mappers.js';
 import { ITEM_STATUSES } from '../utils/schemas.js';
 import { slabSummary } from '../services/stock.js';
 
@@ -22,7 +22,7 @@ router.get(
   asyncHandler(async (req, res) => {
     const slabId = optInt(req.query.price_slab_id);
     const locations = await query(
-      "SELECT id, code, name, type FROM locations WHERE is_active = 1 ORDER BY type = 'WAREHOUSE' DESC, name",
+      "SELECT id, code, name, type FROM locations WHERE is_active = 1 AND type <> 'WHOLESALE' ORDER BY type = 'WAREHOUSE' DESC, name",
     );
     const params = [];
     let slabWhere = 'WHERE s.is_active = 1';
@@ -85,7 +85,7 @@ router.get(
       where.push('i.status = ?');
       params.push(String(req.query.status));
     }
-    const vendorId = optInt(req.query.vendor_id);
+    const vendorId = req.user.role === 'STORE' ? undefined : optInt(req.query.vendor_id);
     if (vendorId) {
       where.push('i.vendor_id = ?');
       params.push(vendorId);
@@ -95,6 +95,9 @@ router.get(
       if (/^\d+$/.test(qs)) {
         where.push('(CAST(i.serial AS CHAR) LIKE ? OR i.barcode LIKE ?)');
         params.push(`${qs}%`, `%${qs}%`);
+      } else if (req.user.role === 'STORE') {
+        where.push('i.barcode LIKE ?');
+        params.push(`%${qs.toUpperCase()}%`);
       } else {
         where.push('(i.barcode LIKE ? OR p.purchase_no LIKE ? OR v.name LIKE ?)');
         params.push(`%${qs.toUpperCase()}%`, `%${qs}%`, `%${qs}%`);
@@ -106,7 +109,7 @@ router.get(
       params,
     );
     const rows = await query(`${ITEM_SELECT} ${w} ORDER BY i.serial DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
-    res.json({ data: rows.map(mapItem), total: Number(cnt.n), page, pageSize });
+    res.json({ data: rows.map(req.user.role === 'STORE' ? mapItemForStore : mapItem), total: Number(cnt.n), page, pageSize });
   }),
 );
 

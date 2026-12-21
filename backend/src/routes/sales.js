@@ -9,7 +9,7 @@ import { optStr, optId, idArray, codeArray, money, PAYMENT_MODES, id as idSchema
 import { createSale, getSale, returnSale, cancelSale, SALE_LIST_SELECT, mapSaleRow } from '../services/sales.js';
 import { renderInvoicePdf } from '../services/invoicePdf.js';
 import { sendInvoiceWhatsApp } from '../services/whatsapp.js';
-import { buildShare } from '../services/share.js';
+import { buildShare, tenDigitPhone } from '../services/share.js';
 import { getSettings } from '../services/settings.js';
 
 const router = Router();
@@ -93,16 +93,45 @@ const createSchema = z
 
 router.post(
   '/',
+  requireRole('ADMIN', 'STORE'),
   validate(createSchema),
   asyncHandler(async (req, res) => {
     const input = { ...req.body };
-    if (req.user.role === 'STORE') input.location_id = req.user.location_id;
-    else if (!input.location_id) input.location_id = req.user.role === 'WAREHOUSE' ? req.user.location_id : null;
+    if (req.user.role === 'STORE') {
+      if (input.location_id && Number(input.location_id) !== Number(req.user.location_id)) {
+        throw new HttpError(403, 'Store staff can only bill at their own location');
+      }
+      input.location_id = req.user.location_id;
+    }
     if (!input.location_id) throw new HttpError(400, 'Please select the billing location');
+    const settings = await getSettings();
     const sale = await withTransaction(async (conn) => {
       const id = await createSale(conn, req.user, input);
-      return getSale(conn, id);
+      return getSale(conn, id, { settings });
     });
+
+    // Automatically send PDF invoice to customer's WhatsApp after successful billing when a valid mobile is present.
+    if (tenDigitPhone(sale.customer_phone)) {
+      const waResult = await sendInvoiceWhatsApp({
+        phone: sale.customer_phone,
+        sale,
+        publicUrl: sale.share?.public_url,
+        whatsappLink: sale.share?.whatsapp_link,
+        companyName: settings.company_name,
+      });
+      if (waResult.sent) {
+        await query('UPDATE sales SET whatsapp_sent_at = NOW() WHERE id = ?', [sale.id]);
+        sale.whatsapp_sent_at = new Date().toISOString();
+      }
+      sale.whatsapp = waResult;
+    } else {
+      sale.whatsapp = {
+        sent: false,
+        mode: 'skipped',
+        reason: 'No valid 10-digit customer mobile number',
+      };
+    }
+
     res.status(201).json(sale);
   }),
 );
@@ -177,6 +206,7 @@ const returnSchema = z.object({
 
 router.post(
   '/:id/returns',
+  requireRole('ADMIN', 'STORE'),
   validate(returnSchema),
   asyncHandler(async (req, res) => {
     const id = Number(req.params.id);

@@ -13,11 +13,11 @@ import { fmtDate, inr, num } from '@/lib/format';
 import { downloadCsv } from '@/lib/insights';
 
 interface ExGroup {
-  vendor_id: number;
-  vendor_name: string;
+  vendor_id: number | null;
+  vendor_name: string | null;
   vendor_phone?: string | null;
-  purchase_id: number;
-  purchase_no: string;
+  purchase_id: number | null;
+  purchase_no: string | null;
   received_at: string;
   exchange_deadline: string;
   days_left: number;
@@ -142,8 +142,8 @@ export default function VendorExchangeTab() {
               <Table>
                 <THead>
                   <tr>
-                    <Th>Vendor</Th>
-                    <Th>Purchase</Th>
+                    <Th>{isHO ? 'Vendor' : 'Batch'}</Th>
+                    {isHO && <Th>Purchase</Th>}
                     <Th>Received</Th>
                     <Th>Deadline</Th>
                     <Th>Days left</Th>
@@ -154,25 +154,23 @@ export default function VendorExchangeTab() {
                   </tr>
                 </THead>
                 <TBody>
-                  {groups.map((g) => (
-                    <Tr key={g.purchase_id} className={cn(g.days_left < 0 && 'bg-red-50/50')}>
+                  {groups.map((g, idx) => (
+                    <Tr key={g.purchase_id ?? `lot-${idx}`} className={cn(g.days_left < 0 && 'bg-red-50/50')}>
                       <Td>
-                        <div className="font-semibold text-slate-900">{g.vendor_name}</div>
-                        {g.vendor_phone && (
+                        <div className="font-semibold text-slate-900">{isHO ? g.vendor_name : `Stock lot #${idx + 1}`}</div>
+                        {isHO && g.vendor_phone && (
                           <a href={`tel:${g.vendor_phone}`} className="inline-flex items-center gap-1 text-xs text-brand-700 hover:underline">
                             <Phone className="h-3 w-3" /> {g.vendor_phone}
                           </a>
                         )}
                       </Td>
-                      <Td>
-                        {isHO ? (
+                      {isHO && (
+                        <Td>
                           <Link href={`/purchases/${g.purchase_id}`} className="font-medium text-brand-700 hover:underline">
                             {g.purchase_no}
                           </Link>
-                        ) : (
-                          g.purchase_no
-                        )}
-                      </Td>
+                        </Td>
+                      )}
                       <Td>{fmtDate(g.received_at)}</Td>
                       <Td>{fmtDate(g.exchange_deadline)}</Td>
                       <Td>
@@ -193,8 +191,8 @@ export default function VendorExchangeTab() {
                       </Td>
                       {isHO && (
                         <Td align="right" className="no-print">
-                          {g.days_left >= 0 && (
-                            <Button size="sm" variant="outline" icon={<Undo2 className="h-3.5 w-3.5" />} onClick={() => startExchange(g.vendor_id)}>
+                          {g.days_left >= 0 && g.vendor_id !== null && (
+                            <Button size="sm" variant="outline" icon={<Undo2 className="h-3.5 w-3.5" />} onClick={() => startExchange(g.vendor_id!)}>
                               Start exchange
                             </Button>
                           )}

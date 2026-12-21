@@ -54,23 +54,45 @@ async function vendorReturnNo(conn, itemId) {
   return rows[0]?.return_no || null;
 }
 
+async function wholesaleChallanNo(conn, itemId) {
+  const rows = await q(
+    conn,
+    `SELECT t.challan_no FROM transfer_items ti JOIN transfers t ON t.id = ti.transfer_id
+       JOIN locations lt ON lt.id = t.to_location_id
+      WHERE ti.item_id = ? AND lt.type = 'WHOLESALE'
+      ORDER BY t.id DESC LIMIT 1`,
+    [itemId],
+  );
+  return rows[0]?.challan_no || null;
+}
+
 /**
  * Returns a human-friendly reason why `row` can't be used for `purpose`, or null if OK.
- * opts: { location_id, location_name, vendor_id, vendor_name }
+ * opts: { location_id, location_name, vendor_id, vendor_name, hideBranchDetails }
  */
 export async function itemProblem(conn, row, parsed, purpose, opts = {}) {
   const label = `Item ${itemLabel(row, parsed)}`;
   if (row.status === 'SOLD') {
+    if (opts.hideBranchDetails && opts.location_id && Number(row.location_id) !== Number(opts.location_id)) {
+      return `${label} is already SOLD`;
+    }
     const inv = await soldInvoiceNo(conn, row.id);
     return `${label} is already SOLD${inv ? ` (invoice ${inv})` : ''}`;
   }
+  if (row.status === 'WHOLESALE_DISPATCHED') {
+    const ch = opts.hideBranchDetails ? null : await wholesaleChallanNo(conn, row.id);
+    return `${label} was already dispatched to a wholesale buyer${ch ? ` (${ch})` : ''}`;
+  }
   if (row.status === 'RETURNED_TO_VENDOR') {
-    const vr = await vendorReturnNo(conn, row.id);
+    const vr = opts.hideBranchDetails ? null : await vendorReturnNo(conn, row.id);
     return `${label} was already RETURNED TO VENDOR${vr ? ` (${vr})` : ''}`;
   }
   if (row.status === 'DAMAGED') return `${label} is marked DAMAGED and cannot be used`;
   if (row.status !== 'IN_STOCK') return `${label} is not in stock (${row.status})`;
   if (opts.location_id && Number(row.location_id) !== Number(opts.location_id)) {
+    if (opts.hideBranchDetails) {
+      return `${label} is not in stock at ${opts.location_name || 'your store'}`;
+    }
     return `${label} is at ${row.location_name}, not at ${opts.location_name || 'this location'}`;
   }
   if (purpose === 'VENDOR_RETURN' && opts.vendor_id && Number(row.vendor_id) !== Number(opts.vendor_id)) {

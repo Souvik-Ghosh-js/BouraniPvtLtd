@@ -23,9 +23,11 @@ ItemSummary = { id, serial, barcode, price_slab_id, slab_label, category_code, c
 ```
 
 ## Auth
-- `POST /auth/login` `{ email, password }` → `{ token, user: User }` (rate-limited)
+- `POST /auth/login` `{ email, password }` → sets HttpOnly `bourani_session` cookie & returns `{ user: User, expires_at }` (DB-backed rate limit by IP and email)
+- `POST /auth/logout` → revokes current session server-side and clears cookie
+- `POST /auth/logout-all` → revokes all sessions for current user
 - `GET /auth/me` → `User`
-- `POST /auth/change-password` `{ current_password, new_password }` → `{ ok: true }`
+- `POST /auth/change-password` `{ current_password, new_password }` → `{ ok: true }` (10+ chars, upper/lower/digit/symbol; revokes other sessions)
 
 ## Meta (any logged-in user)
 - `GET /meta` → `{ categories: [{id,code,name}], slabs: Slab[] (active+inactive, sorted by category then price), locations: Location[] (active only, minimal fields ok), settings: { company_name, company_address, company_phone, company_gstin, invoice_footer, dead_stock_days, exchange_alert_days, credit_note_validity_days } }`
@@ -64,7 +66,7 @@ ItemSummary = { id, serial, barcode, price_slab_id, slab_label, category_code, c
 - `GET /items/lookup/:code` → `ItemSummary & { unit_cost (ADMIN/WAREHOUSE only, else null), vendor: Vendor|null (ADMIN/WAREHOUSE only), purchase: { id, purchase_no, vendor_invoice_no, invoice_date, created_at }, exchange_deadline: ISO date, exchange_days_left: number, age_days: number, history: [{ at, event: 'PURCHASED'|'TRANSFERRED'|'SOLD'|'RETURNED_BY_CUSTOMER'|'RETURNED_TO_VENDOR'|'ADJUSTED'|'SALE_CANCELLED', ref_no, ref_id, ref_type, from_location?, to_location?, note? }] }`. 404 `{error:'Item not found'}`.
 - `GET /items/search?q=&location_id=&status=IN_STOCK&limit=10` → `ItemSummary[]` (q matches barcode prefix/contains or serial prefix) — used for manual-entry autocomplete.
 - `POST /items/scan` `{ code, purpose: 'TRANSFER'|'SALE'|'VENDOR_RETURN', location_id? }` → validates the item for that purpose and returns `ItemSummary`, else 400/404 with human message. Rules: TRANSFER → status IN_STOCK at `location_id` (from location). SALE → IN_STOCK at location (STORE: own location). VENDOR_RETURN → IN_STOCK (any location for ADMIN; own location for WAREHOUSE).
-- `POST /items/pick` `{ location_id, price_slab_id, qty, exclude_ids?: number[] }` → `ItemSummary[]` FIFO (oldest `last_moved_at` first) IN_STOCK items at that location; 400 if not enough (`error` states how many available). **Manual backup when no scanner/labels.**
+- `POST /items/pick` `{ location_id, price_slab_id, qty, exclude_ids?: number[] }` → `ItemSummary[]` FIFO (oldest `received_at` first) IN_STOCK items at that location; 400 if not enough (`error` states how many available). **Manual backup when no scanner/labels.**
 - `POST /items/:id/adjust` (ADMIN) `{ status: 'DAMAGED'|'IN_STOCK', reason }` → `ItemSummary` (ledger ADJUSTMENT −1/+1)
 
 ## Stock
@@ -82,18 +84,19 @@ ItemSummary = { id, serial, barcode, price_slab_id, slab_label, category_code, c
 - `GET /sales?location_id=&from=&to=&mode=&q=&status=&page=` → paginated `{ id, invoice_no, location_id, location_name, customer_name, customer_phone, total_qty, gross_amount, discount_amount, net_amount, status, payment_modes: string /* "UPI,CASH" */, created_at, created_by_name }` plus top-level `summary: { count, net_amount, by_mode: { CASH, UPI, CARD, CREDIT_NOTE } }` for the filtered set.
 - `GET /sales/:id` → `{ ...sale, location: Location, created_by_name, items: [{ id (sale_item_id), item_id, serial, barcode, slab_label, category_name, price, is_highlight, returned: boolean }], payments: [{ mode, amount, reference, credit_note_code }], returns: [{ id, return_no, total_amount, credit_note_code, created_at }], company: settings subset, share: { public_url, whatsapp_link } }`
 - `GET /sales/:id/pdf` (auth) → `application/pdf` invoice.
-- `GET /public/invoices/:token.pdf` (no auth; token = HMAC-signed sale id) → PDF. `public_url` = `${PUBLIC_API_URL}/public/invoices/<token>.pdf`.
-- `POST /sales/:id/whatsapp` `{ phone? }` → if WhatsApp Cloud API env configured, sends document message and returns `{ sent: true }`; otherwise returns `{ sent: false, whatsapp_link }` (wa.me link with text containing invoice summary + public_url). Sets `whatsapp_sent_at` when sent.
+- `GET /public/invoices/:token.pdf` (no auth; expiring HMAC-SHA256 token) → PDF (HTTP 503 if `INVOICE_LINK_SECRET` is a placeholder, 410 if expired, 404 if tampered).
+- `POST /sales/:id/whatsapp` `{ phone? }` → uses configured approved WhatsApp template (`WHATSAPP_TEMPLATE_NAME`) so PDF sends work outside 24h window. Also invoked automatically on `POST /sales` when a valid 10-digit mobile number is present.
 - `POST /sales/:id/cancel` (ADMIN) `{ reason }` → items back IN_STOCK at the sale's location, ledger SALE_CANCEL (+), credit notes used are restored. Returns sale.
 - `POST /sales/:id/returns` `{ sale_item_ids: number[], reason? }` → items back IN_STOCK at the sale location (STORE: must be own location), `sale_items.returned=1`, ledger SALE_RETURN (+), creates `sale_returns` + a credit note (amount = sum of item prices × (net/gross) proportional to discount, rounded to rupee) with code `CN<YYMMDD><4 random A-Z0-9>` and expiry = today + credit_note_validity_days. Returns `{ return: {id, return_no, total_amount}, credit_note: CreditNote }`.
 
 ## Credit notes
 - `GET /credit-notes?q=&status=&location_id=&page=` → paginated `CreditNote = { id, code, customer_name, customer_phone, location_id, location_name, amount, balance, status, expires_at, created_at, sale_invoice_no }`
-- `GET /credit-notes/:code` → `CreditNote` (status auto reports EXPIRED if past expires_at). 404 if not found.
+- `GET /credit-notes/:code` → rate-limited (20/5min). For `ADMIN`/`WAREHOUSE`: full `CreditNote` + `redemptions`. For `STORE`: minimal counter response `{ code, status, balance, expires_at, same_store, cross_store_allowed, customer_verification_required }` (no customer PII, original amount, or issuing branch identity).
 
 ## Vendor returns / exchanges (ADMIN/WAREHOUSE)
 - `GET /vendor-returns?vendor_id=&page=` → paginated `{ id, return_no, vendor_id, vendor_name, location_name, type, total_qty, total_cost, created_at, created_by_name }`
-- `POST /vendor-returns` `{ vendor_id, type: 'RETURN'|'EXCHANGE', item_ids?: number[], codes?: string[], notes? }` → all items must be IN_STOCK and belong to vendor_id (error lists mismatches). Items → RETURNED_TO_VENDOR; ledger VENDOR_RETURN (−) at each item's location. Number `VR/<YYMM>/<00001>`. Returns GET :id shape.
+- `POST /vendor-returns` `{ vendor_id, type: 'RETURN'|'EXCHANGE', item_ids?: number[], codes?: string[], notes? }` → all items must be IN_STOCK and belong to vendor_id. Items → RETURNED_TO_VENDOR; ledger VENDOR_RETURN (−). For `EXCHANGE`, sets `exchange_status: 'PENDING'`. Number `VR/<YYMM>/<00001>`.
+- `POST /vendor-returns/:id/receive` `{ location_id?, vendor_invoice_no?, invoice_date?, notes?, lines: [{ price_slab_id, qty, unit_cost, design_ref?, color?, description? }] }` → records replacement goods coming in against a `PENDING` vendor exchange (creates linked purchase, new barcodes mapped to vendor & slab, `+` ledger entries, transitions `exchange_status` → `'RECEIVED'`).
 - `GET /vendor-returns/:id` → `{ ...vr, vendor: Vendor, items: [{ item_id, serial, barcode, slab_label, unit_cost, purchase_no, received_at }] }`
 
 ## Ledger (franchise-wise live ledger; ADMIN/WAREHOUSE all; STORE own only)
@@ -109,10 +112,10 @@ ItemSummary = { id, serial, barcode, price_slab_id, slab_label, category_code, c
 - `GET /reports/slab-sales?from=&to=&location_id=` → `{ rows: [{ price_slab_id, slab_label, category_code, price, is_highlight, sold_qty, sold_amount, in_stock }], totals: { sold_qty, sold_amount } }`
 
 ## Alerts (ADMIN/WAREHOUSE; STORE own location)
-- `GET /alerts/dead-stock?days=&location_id=` (days default setting `dead_stock_days`) → `{ days, groups: [{ location_id, location_name, vendor_id, vendor_name, price_slab_id, slab_label, is_highlight, qty, oldest_received_at, max_age_days, cost_value }], total_qty }` (IN_STOCK items with last_moved_at older than days)
+- `GET /alerts/dead-stock?days=&location_id=` (days default setting `dead_stock_days`) → `{ days, aged_from: 'received_at', groups: [{ location_id, location_name, vendor_id (null for STORE), vendor_name (null for STORE), price_slab_id, slab_label, is_highlight, qty, oldest_received_at, max_age_days, exchange_deadline (null for STORE), exchange_days_left (null for STORE), cost_value (null for STORE) }], total_qty }` (IN_STOCK items with `received_at` older than days — stays visible through vendor exchange deadline)
 - `GET /alerts/vendor-exchange?within=` (within default setting `exchange_alert_days`) → `{ within, groups: [{ vendor_id, vendor_name, vendor_phone, purchase_id, purchase_no, received_at, exchange_deadline, days_left, qty_unsold, cost_value, by_location: [{location_name, qty}] }] }` (IN_STOCK items whose received_at + vendor.exchange_window_days is between today and today+within; also include already-expired ones with days_left < 0 for last 30 days)
 
 ## Seed data (db/seed.js)
 - Categories S Saree, C Churidar. Slabs: Saree 650★, 850, 1250, 1550, 1950, 2550, 3250, 4050, 5050; Churidar 650★, 750, 1150, 1550, 1950, 2250 (★ = is_highlight).
-- Location `WH01` "Central Warehouse" (WAREHOUSE); admin user from env `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` (defaults `admin@bourani.com` / `Admin@123`).
-- `npm run seed:demo` adds demo: 2 franchises (FR01 Franchise A, FR02 Franchise B), 1 company store (CS01), 3 vendors, warehouse + store users (`warehouse@bourani.com`, `store.a@bourani.com`, `store.b@bourani.com`, all `Password@123`), purchases, transfers and ~60 days of sales so dashboards look alive.
+- Location `WH01` "Central Warehouse" (WAREHOUSE); admin user from env `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD` (no default password — strong password required before seeding).
+- `npm run seed:demo` is strictly disabled in production (`NODE_ENV=production`) and only runs on local dev databases (with a random or `DEMO_USER_PASSWORD` password, never hardcoded).

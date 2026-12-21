@@ -2,10 +2,12 @@
 // ~60 days of sales, customer returns with credit notes, a vendor exchange).
 // Uses the SAME service functions as the API so items / ledger stay consistent.
 // Refuses to run if demo locations already exist.
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { config } from '../src/config.js';
 import { initDb, closeDb, query, withTransaction } from '../src/db.js';
 import { istDate } from '../src/utils/dates.js';
+import { checkPasswordStrength } from '../src/utils/passwords.js';
 import { runBaseSeed } from './lib/baseSeed.js';
 import { createPurchase } from '../src/services/purchases.js';
 import { createTransfer } from '../src/services/transfers.js';
@@ -44,6 +46,12 @@ const LAST_NAMES = ['Das', 'Ghosh', 'Sen', 'Roy', 'Banerjee', 'Chatterjee', 'Muk
 const COLORS = ['Red', 'Maroon', 'Royal Blue', 'Green', 'Mustard', 'Pink', 'Off-white', 'Peach', 'Purple', 'Teal'];
 
 async function main() {
+  if (config.env === 'production') {
+    throw new Error('seed:demo is strictly disabled in production to prevent demo users on a live database.');
+  }
+  if (config.dbMode !== 'local' && process.env.ALLOW_DEMO_SEED !== '1') {
+    throw new Error('seed:demo refuses to run on a non-local MySQL database unless ALLOW_DEMO_SEED=1 is set explicitly.');
+  }
   await initDb();
   await runBaseSeed({ log: () => {} });
 
@@ -74,7 +82,11 @@ async function main() {
   const stores = [locs.FR01, locs.FR02, locs.CS01];
 
   // ---------------------------------------------------------------- users
-  const pw = await bcrypt.hash('Password@123', 10);
+  const demoPassword =
+    process.env.DEMO_USER_PASSWORD || `${crypto.randomBytes(9).toString('base64url')}!A1`;
+  const weakReason = checkPasswordStrength(demoPassword);
+  if (weakReason) throw new Error(`DEMO_USER_PASSWORD is too weak: ${weakReason}`);
+  const pw = await bcrypt.hash(demoPassword, 12);
   const userDefs = [
     ['Warehouse Manager', 'warehouse@bourani.com', 'WAREHOUSE', wh.id],
     ['Store A Staff', 'store.a@bourani.com', 'STORE', locs.FR01.id],
@@ -338,7 +350,9 @@ async function main() {
   console.log(
     `[seed:demo] done: ${purchases} purchases (${itemCount} pieces), ${salesCount} sales, ${creditNotes.length} credit notes, 3 vendors, 3 stores.`,
   );
-  console.log('[seed:demo] logins (password Password@123): warehouse@bourani.com, store.a@bourani.com, store.b@bourani.com, store.cs@bourani.com');
+  console.log(
+    `[seed:demo] logins (generated/env password: ${process.env.DEMO_USER_PASSWORD ? '<from DEMO_USER_PASSWORD>' : demoPassword}): warehouse@bourani.com, store.a@bourani.com, store.b@bourani.com, store.cs@bourani.com`,
+  );
 }
 
 main()

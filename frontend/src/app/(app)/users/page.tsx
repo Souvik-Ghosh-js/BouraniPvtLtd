@@ -234,7 +234,9 @@ function UserModal({ user, isSelf, onClose, onSaved }: { user: User | null; isSe
     if (!user && !f.email.trim()) return toast.error('Email is required');
     if (needsLocation && !f.location_id) return toast.error(`Select a ${f.role === 'WAREHOUSE' ? 'warehouse' : 'store'} for this user`);
     const pwRequired = !user || resetPw;
-    if (pwRequired && f.password.length < 6) return toast.error('Password must be at least 6 characters');
+    if (pwRequired && (f.password.length < 10 || !/[a-z]/.test(f.password) || !/[A-Z]/.test(f.password) || !/\d/.test(f.password) || !/[^A-Za-z0-9]/.test(f.password))) {
+      return toast.error('Password must be 10+ chars with uppercase, lowercase, number, and special character');
+    }
 
     setSaving(true);
     try {
@@ -329,14 +331,14 @@ function UserModal({ user, isSelf, onClose, onSaved }: { user: User | null; isSe
           <div className="space-y-3 sm:col-span-2">
             <Toggle checked={resetPw} onChange={setResetPw} label="Reset password" />
             {resetPw && (
-              <Field label="New password" required hint="At least 6 characters. Share it with the user securely.">
+              <Field label="New password" required hint="10+ chars with uppercase, lowercase, number & symbol. Share securely.">
                 <Input type="password" value={f.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" />
               </Field>
             )}
             {!isSelf && <Toggle checked={f.is_active} onChange={(v) => set('is_active', v)} label="Active (can log in)" />}
           </div>
         ) : (
-          <Field label="Password" required hint="At least 6 characters" className="sm:col-span-2">
+          <Field label="Password" required hint="10+ chars with uppercase, lowercase, number & symbol" className="sm:col-span-2">
             <Input type="password" value={f.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" />
           </Field>
         )}

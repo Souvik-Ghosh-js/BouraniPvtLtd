@@ -60,6 +60,7 @@ export const STATUS_LABEL: Record<string, string> = {
   SOLD: 'Sold',
   RETURNED_TO_VENDOR: 'Returned to Vendor',
   DAMAGED: 'Damaged',
+  WHOLESALE_DISPATCHED: 'Wholesale Dispatched',
 };
 
 export const ROLE_LABEL: Record<string, string> = { ADMIN: 'Head Office Admin', WAREHOUSE: 'Warehouse Staff', STORE: 'Store Staff' };

@@ -107,9 +107,27 @@ router.get(
         LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
+    const cnRedemptions = await query(
+      `SELECT r.id, cn.code AS credit_note_code, s.id AS sale_id, s.invoice_no,
+              il.name AS issued_location_name, rl.name AS redeemed_location_name,
+              r.issued_location_id, r.redeemed_location_id, r.amount, r.status, r.created_at, r.reversed_at
+         FROM credit_note_redemptions r
+         JOIN credit_notes cn ON cn.id = r.credit_note_id
+         JOIN sales s ON s.id = r.sale_id
+         JOIN locations il ON il.id = r.issued_location_id
+         JOIN locations rl ON rl.id = r.redeemed_location_id
+        WHERE r.issued_location_id = ? OR r.redeemed_location_id = ?
+        ORDER BY r.created_at DESC
+        LIMIT 50`,
+      [id, id],
+    );
     res.json({
       location: mapLocation(loc),
       slabs,
+      credit_note_redemptions: cnRedemptions.map((x) => ({
+        ...x,
+        amount: Number(x.amount),
+      })),
       movements: {
         data: rows.map((r) => ({
           id: r.id,

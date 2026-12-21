@@ -53,7 +53,7 @@ function List() {
           data={data}
           error={error}
           refreshing={isLoading && !!data}
-          cols={8}
+          cols={9}
           onRetry={() => mutate()}
           isEmpty={(d) => !d.data.length}
           empty={<EmptyState icon={<Undo2 className="h-6 w-6" />} title="No vendor returns yet" action={<Link href="/vendor-returns/new"><Button size="sm">New return / exchange</Button></Link>} />}
@@ -67,6 +67,7 @@ function List() {
                     <Th>Date</Th>
                     <Th>Vendor</Th>
                     <Th>Type</Th>
+                    <Th>Exchange status</Th>
                     <Th>From</Th>
                     <Th align="right">Pieces</Th>
                     <Th align="right">Cost value</Th>
@@ -80,6 +81,13 @@ function List() {
                       <Td className="text-slate-500">{fmtDateTime(r.created_at)}</Td>
                       <Td className="font-medium text-slate-900">{r.vendor_name}</Td>
                       <Td><StatusBadge status={r.type} /></Td>
+                      <Td>
+                        {r.type === 'EXCHANGE' ? (
+                          <StatusBadge status={r.exchange_status || 'PENDING'} />
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </Td>
                       <Td>{r.location_name || '—'}</Td>
                       <Td align="right" className="font-semibold">{num(r.total_qty)}</Td>
                       <Td align="right">{inr(r.total_cost)}</Td>

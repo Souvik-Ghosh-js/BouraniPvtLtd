@@ -1,12 +1,81 @@
-import jwt from 'jsonwebtoken';
+import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { query } from '../db.js';
 import { HttpError } from '../utils/http.js';
 
-export function signToken(user) {
-  return jwt.sign({ id: user.id, role: user.role, location_id: user.location_id ?? null }, config.jwt.secret, {
-    expiresIn: config.jwt.expiresIn,
+export function hashSessionToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
+}
+
+export function parseCookies(header) {
+  const out = {};
+  if (!header) return out;
+  for (const part of String(header).split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (!k) continue;
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function setSessionCookie(res, rawToken) {
+  res.cookie(config.session.cookieName, rawToken, {
+    httpOnly: true,
+    sameSite: config.session.sameSite,
+    secure: config.session.secure,
+    path: '/',
+    maxAge: config.session.ttlMs,
   });
+}
+
+export function clearSessionCookie(res) {
+  res.clearCookie(config.session.cookieName, {
+    httpOnly: true,
+    sameSite: config.session.sameSite,
+    secure: config.session.secure,
+    path: '/',
+  });
+}
+
+/** Create a revocable server-side session row and return the opaque token. */
+export async function createSession(user, req) {
+  const rawToken = crypto.randomBytes(32).toString('base64url');
+  const tokenHash = hashSessionToken(rawToken);
+  const expiresAt = new Date(Date.now() + config.session.ttlMs);
+  const ip = String(req?.ip || req?.socket?.remoteAddress || '').slice(0, 64) || null;
+  const ua = String(req?.headers?.['user-agent'] || '').slice(0, 255) || null;
+  await query(
+    `INSERT INTO user_sessions (token_hash, user_id, expires_at, ip, user_agent)
+     VALUES (?, ?, ?, ?, ?)`,
+    [tokenHash, user.id, expiresAt, ip, ua],
+  );
+  // Best-effort cleanup of long-expired sessions for this user.
+  query('DELETE FROM user_sessions WHERE user_id = ? AND expires_at < DATE_SUB(NOW(), INTERVAL 7 DAY)', [user.id]).catch(() => {});
+  return { token: rawToken, tokenHash, expiresAt };
+}
+
+export async function revokeSessionByHash(tokenHash) {
+  if (!tokenHash) return;
+  await query('UPDATE user_sessions SET revoked_at = NOW() WHERE token_hash = ? AND revoked_at IS NULL', [tokenHash]);
+}
+
+export async function revokeAllUserSessions(userId, { exceptTokenHash = null } = {}) {
+  if (!userId) return;
+  if (exceptTokenHash) {
+    await query(
+      'UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL AND token_hash <> ?',
+      [userId, exceptTokenHash],
+    );
+  } else {
+    await query('UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL', [userId]);
+  }
 }
 
 export const USER_SELECT = `
@@ -36,21 +105,43 @@ export async function loadUser(id) {
   return mapUser(rows[0]);
 }
 
-export async function requireAuth(req, _res, next) {
+export function extractSessionToken(req) {
+  const cookies = parseCookies(req.headers.cookie);
+  const fromCookie = cookies[config.session.cookieName];
+  if (fromCookie) return fromCookie;
+  const h = req.headers.authorization || '';
+  const m = /^Bearer\s+(.+)$/i.exec(h);
+  return m ? m[1].trim() : null;
+}
+
+export async function requireAuth(req, res, next) {
   try {
-    const h = req.headers.authorization || '';
-    const m = /^Bearer\s+(.+)$/i.exec(h);
-    if (!m) throw new HttpError(401, 'Please log in to continue');
-    let payload;
-    try {
-      payload = jwt.verify(m[1], config.jwt.secret);
-    } catch {
+    const rawToken = extractSessionToken(req);
+    if (!rawToken) throw new HttpError(401, 'Please log in to continue');
+    const tokenHash = hashSessionToken(rawToken);
+    const rows = await query(
+      `SELECT id, user_id, expires_at, revoked_at
+         FROM user_sessions
+        WHERE token_hash = ? LIMIT 1`,
+      [tokenHash],
+    );
+    const session = rows[0];
+    if (!session || session.revoked_at || new Date(session.expires_at).getTime() <= Date.now()) {
+      clearSessionCookie(res);
       throw new HttpError(401, 'Your session has expired. Please log in again.');
     }
-    const user = await loadUser(payload.id);
-    if (!user) throw new HttpError(401, 'User no longer exists');
-    if (!user.is_active) throw new HttpError(401, 'Your account has been deactivated');
+    const user = await loadUser(session.user_id);
+    if (!user) {
+      clearSessionCookie(res);
+      throw new HttpError(401, 'User no longer exists');
+    }
+    if (!user.is_active) {
+      await revokeAllUserSessions(user.id);
+      clearSessionCookie(res);
+      throw new HttpError(401, 'Your account has been deactivated');
+    }
     req.user = user;
+    req.sessionTokenHash = tokenHash;
     next();
   } catch (err) {
     next(err);

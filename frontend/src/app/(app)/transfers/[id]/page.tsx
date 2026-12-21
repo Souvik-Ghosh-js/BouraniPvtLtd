@@ -124,7 +124,11 @@ export default function TransferDetailPage() {
           </div>
         )}
 
-        <p className="mt-6 text-[11px] text-slate-500">Received the above goods in good condition. Any shortage must be reported within 24 hours of receipt.</p>
+        <p className="mt-6 text-[11px] text-slate-500">
+          {t.is_wholesale
+            ? 'Wholesale buyer dispatch — goods have exited company on-hand inventory.'
+            : 'Received the above goods in good condition. Any shortage must be reported within 24 hours of receipt.'}
+        </p>
         <Signatures labels={['Dispatched by', 'Driver / Transporter', 'Received by (sign & stamp)']} />
       </div>
     </div>

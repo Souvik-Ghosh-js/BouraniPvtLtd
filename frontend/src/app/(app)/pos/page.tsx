@@ -192,9 +192,15 @@ function Pos() {
     try {
       const cn = await api.get<CreditNote>(`/credit-notes/${encodeURIComponent(code)}`);
       if (cn.status !== 'ACTIVE') throw new Error(`Credit note is ${cn.status.toLowerCase()}`);
+      if (cn.same_store === false && cn.cross_store_allowed === false) {
+        throw new Error('This credit note can only be redeemed at its issuing store');
+      }
       if (Number(cn.balance) <= 0) throw new Error('Credit note has no balance left');
+      if (cn.customer_verification_required && !phone) {
+        toast.info('Enter the customer’s 10-digit mobile number to verify and redeem this credit note');
+      }
       const amount = round2(Math.min(Number(cn.balance), due));
-      setCns((c) => [...c, { code: cn.code, amount, balance: Number(cn.balance), customer: cn.customer_name }]);
+      setCns((c) => [...c, { code: cn.code, amount, balance: Number(cn.balance), customer: cn.customer_name ?? null }]);
       if (split) {
         // reduce the last tender row so totals still match
         setRows((rs) => {
@@ -208,10 +214,8 @@ function Pos() {
           }).reverse();
         });
       }
-      if (!phone && cn.customer_phone) setPhone(cn.customer_phone);
-      if (!name && cn.customer_name) setName(cn.customer_name);
       setCnCode('');
-      toast.success(`Credit note applied: ${inr(amount)}`);
+      toast.success(`Credit note applied: ${inr(amount, true)}`);
     } catch (e) {
       toastErr(e);
     } finally {
@@ -237,7 +241,14 @@ function Pos() {
         payments,
       });
       setDone({ sale, change: cashChange && cashChange > 0 ? cashChange : 0 });
-      setWaLink(null);
+      setWaLink(sale.whatsapp && !sale.whatsapp.sent && sale.whatsapp.whatsapp_link ? sale.whatsapp.whatsapp_link : null);
+      if (sale.whatsapp?.sent) {
+        toast.success('Invoice PDF sent automatically to customer’s WhatsApp');
+      } else if (sale.whatsapp?.mode === 'fallback_link') {
+        toast.warning('Bill saved. WhatsApp Cloud API is not configured yet — use the WhatsApp button to share.');
+      } else if (sale.whatsapp?.mode === 'template' && sale.whatsapp.error) {
+        toast.error(`Bill saved, but WhatsApp send failed: ${sale.whatsapp.error}`);
+      }
       mutateStock();
     } catch (e) {
       toastErr(e);
@@ -592,7 +603,7 @@ function Pos() {
               <section>
                 <SectionLabel icon={<TicketPercent />} className="mb-2">Redeem credit note</SectionLabel>
                 <div className="flex gap-2">
-                  <Input value={cnCode} placeholder="CN code e.g. CN261219AB12" onChange={(e) => setCnCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && !cnBusy && applyCreditNote()} className="font-mono uppercase" />
+                  <Input value={cnCode} placeholder="CN code e.g. CN261219…" onChange={(e) => setCnCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && !cnBusy && applyCreditNote()} className="font-mono uppercase" />
                   <Button variant="secondary" onClick={applyCreditNote} loading={cnBusy} disabled={!cnCode.trim() || !cart.length} className="h-10">
                     Apply
                   </Button>
@@ -716,7 +727,29 @@ function Pos() {
                 <span className="text-xl font-extrabold tabular-nums">{inr(done.change, true)}</span>
               </div>
             )}
-            <div className="mt-6 grid grid-cols-3 gap-2">
+            {done.sale.whatsapp && (
+              <div
+                className={cn(
+                  'mx-auto mt-4 max-w-sm rounded-xl border px-3.5 py-2.5 text-left text-xs',
+                  done.sale.whatsapp.sent
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : done.sale.whatsapp.mode === 'skipped'
+                      ? 'border-slate-200 bg-slate-50 text-slate-600'
+                      : 'border-amber-200 bg-[#fdf3e1] text-amber-900',
+                )}
+              >
+                {done.sale.whatsapp.sent ? (
+                  <span><b>WhatsApp PDF sent automatically</b> using template <span className="font-mono">{done.sale.whatsapp.template_name}</span>.</span>
+                ) : done.sale.whatsapp.mode === 'skipped' ? (
+                  <span>No 10-digit mobile entered — WhatsApp PDF not sent.</span>
+                ) : done.sale.whatsapp.mode === 'fallback_link' ? (
+                  <span><b>Automatic WhatsApp not configured on server.</b> {done.sale.whatsapp.error}</span>
+                ) : (
+                  <span><b>WhatsApp auto-send failed:</b> {done.sale.whatsapp.error}</span>
+                )}
+              </div>
+            )}
+            <div className="mt-5 grid grid-cols-3 gap-2">
               <Button variant="outline" size="lg" icon={<Printer className="h-4 w-4" />} onClick={() => window.open(`/print/invoice/${done.sale.id}`, '_blank')}>
                 Print
               </Button>

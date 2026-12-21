@@ -33,9 +33,14 @@ export default function SaleDetailPage() {
     if (waBusy) return;
     setWaBusy(true);
     try {
-      const r = await api.post<{ sent: boolean; whatsapp_link?: string }>(`/sales/${sale.id}/whatsapp`, sale.customer_phone ? { phone: sale.customer_phone } : {});
-      if (r.sent) toast.success('Invoice sent on WhatsApp');
-      else if (r.whatsapp_link) window.open(r.whatsapp_link, '_blank');
+      const r = await api.post<{ sent: boolean; error?: string; whatsapp_link?: string }>(`/sales/${sale.id}/whatsapp`, sale.customer_phone ? { phone: sale.customer_phone } : {});
+      if (r.sent) {
+        toast.success('Invoice sent on WhatsApp');
+        mutate();
+      } else {
+        if (r.error) toast.warning(r.error);
+        if (r.whatsapp_link) window.open(r.whatsapp_link, '_blank');
+      }
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -185,6 +190,7 @@ export default function SaleDetailPage() {
             <div className="-my-2 divide-y divide-slate-100">
               <InfoRow label="Name">{sale.customer_name || 'Walk-in'}</InfoRow>
               <InfoRow label="Phone">{sale.customer_phone ? <span className="font-mono">{sale.customer_phone}</span> : '—'}</InfoRow>
+              <InfoRow label="WhatsApp PDF">{sale.whatsapp_sent_at ? fmtDateTime(sale.whatsapp_sent_at) : <span className="text-slate-400">Not sent</span>}</InfoRow>
             </div>
           </Card>
           <Card>
@@ -234,7 +240,31 @@ function ReturnModal({ open, onClose, sale, onDone }: { open: boolean; onClose: 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ReturnResult | null>(null);
   const items = sale.items.filter((i) => !i.returned);
-  const selTotal = items.filter((i) => sel.includes(i.id)).reduce((a, i) => a + Number(i.price), 0);
+  // Mirror backend largest-remainder paise allocation so estimate matches issued credit note to the paisa.
+  const paidById = (() => {
+    const netPaise = Math.round(Number(sale.net_amount || 0) * 100);
+    const grossPaise = sale.items.reduce((a, it) => a + Math.round(Number(it.price || 0) * 100), 0);
+    const m = new Map<number, number>();
+    if (!sale.items.length || grossPaise <= 0 || netPaise <= 0) {
+      sale.items.forEach((it) => m.set(it.id, 0));
+      return m;
+    }
+    const alloc = sale.items.map((it) => {
+      const exact = (Math.round(Number(it.price || 0) * 100) * netPaise) / grossPaise;
+      const base = Math.floor(exact);
+      return { id: it.id, base, rem: exact - base };
+    });
+    let left = netPaise - alloc.reduce((a, x) => a + x.base, 0);
+    [...alloc].sort((a, b) => b.rem - a.rem || a.id - b.id).forEach((x) => {
+      if (left > 0) {
+        x.base += 1;
+        left -= 1;
+      }
+    });
+    alloc.forEach((x) => m.set(x.id, x.base));
+    return m;
+  })();
+  const selPaid = items.filter((i) => sel.includes(i.id)).reduce((a, i) => a + (paidById.get(i.id) ?? 0), 0) / 100;
   const ratio = Number(sale.gross_amount) > 0 ? Number(sale.net_amount) / Number(sale.gross_amount) : 1;
 
   const close = () => {
@@ -331,8 +361,8 @@ function ReturnModal({ open, onClose, sale, onDone }: { open: boolean; onClose: 
           </Field>
           {sel.length > 0 && (
             <div className="animate-fade rounded-xl border border-violet-200/70 bg-violet-50 px-4 py-3 text-[13.5px] text-violet-900">
-              Estimated credit note: <b className="tabular-nums">{inr(Math.round(selTotal * ratio))}</b>
-              {ratio < 1 && <span className="text-xs text-violet-700"> (bill discount applied proportionally)</span>}
+              Credit note amount (exact paid): <b className="tabular-nums">{inr(selPaid, true)}</b>
+              {ratio < 1 && <span className="text-xs text-violet-700"> (bill discount allocated proportionally in paise)</span>}
             </div>
           )}
         </div>

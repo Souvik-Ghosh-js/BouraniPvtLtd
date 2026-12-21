@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { query } from '../db.js';
 import { asyncHandler, HttpError } from '../utils/http.js';
 import { validate } from '../middleware/validate.js';
-import { requireRole, USER_SELECT, mapUser, loadUser } from '../middleware/auth.js';
+import { requireRole, USER_SELECT, mapUser, loadUser, revokeAllUserSessions } from '../middleware/auth.js';
 import { optStr, optId, boolish, ROLES } from '../utils/schemas.js';
+import { strongPasswordSchema } from '../utils/passwords.js';
 
 const router = Router();
 router.use(requireRole('ADMIN'));
@@ -22,7 +23,7 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().toLowerCase().email().max(120),
   phone: optStr(20),
-  password: z.string().min(6, 'Password must be at least 6 characters').max(200),
+  password: strongPasswordSchema,
   role: z.enum(ROLES),
   location_id: optId,
 });
@@ -33,7 +34,7 @@ const updateSchema = z.object({
   role: z.enum(ROLES).optional(),
   location_id: optId,
   is_active: boolish.optional(),
-  password: z.string().min(6, 'Password must be at least 6 characters').max(200).optional().or(z.literal('').transform(() => undefined)),
+  password: strongPasswordSchema.optional().or(z.literal('').transform(() => undefined)),
 });
 
 async function checkLocation(role, locationId) {
@@ -52,7 +53,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const b = req.body;
     await checkLocation(b.role, b.location_id);
-    const hash = await bcrypt.hash(b.password, 10);
+    const hash = await bcrypt.hash(b.password, 12);
     const r = await query(
       'INSERT INTO users (name, email, phone, password_hash, role, location_id) VALUES (?, ?, ?, ?, ?, ?)',
       [b.name, b.email, b.phone ?? null, hash, b.role, b.location_id ?? null],
@@ -82,8 +83,11 @@ router.put(
     if (b.role !== undefined) (sets.push('role = ?'), params.push(b.role));
     if (b.location_id !== undefined) (sets.push('location_id = ?'), params.push(b.location_id));
     if (b.is_active !== undefined) (sets.push('is_active = ?'), params.push(b.is_active ? 1 : 0));
-    if (b.password) (sets.push('password_hash = ?'), params.push(await bcrypt.hash(b.password, 10)));
+    if (b.password) (sets.push('password_hash = ?'), params.push(await bcrypt.hash(b.password, 12)));
     if (sets.length) await query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
+    if (b.is_active === false || b.password) {
+      await revokeAllUserSessions(id);
+    }
     res.json(await loadUser(id));
   }),
 );

@@ -46,6 +46,19 @@ export function mapLocation(r) {
   };
 }
 
+/** Public location projection for other branches (no owner/phone/email/GSTIN/address). */
+export function mapLocationPublic(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    type: r.type,
+    city: r.city ?? null,
+    is_active: !!r.is_active,
+  };
+}
+
 export const VENDOR_COLS =
   'id, code, name, contact_person, phone, email, gstin, address, city, exchange_window_days, notes, is_active';
 
@@ -97,6 +110,30 @@ export function mapItem(r) {
     vendor_name: r.vendor_name,
     purchase_id: r.purchase_id,
     purchase_no: r.purchase_no,
+    received_at: r.received_at,
+    last_moved_at: r.last_moved_at,
+  };
+}
+
+/** Store-scoped item projection: strips supplier and purchase invoice details. */
+export function mapItemForStore(r) {
+  return {
+    id: r.id,
+    serial: Number(r.serial),
+    barcode: r.barcode,
+    price_slab_id: r.price_slab_id,
+    slab_label: slabLabel(r.category_name, r.slab_price ?? r.mrp),
+    category_code: r.category_code,
+    category_name: r.category_name,
+    mrp: Number(r.mrp),
+    is_highlight: !!r.is_highlight,
+    status: r.status,
+    location_id: r.location_id,
+    location_name: r.location_name,
+    vendor_id: null,
+    vendor_name: null,
+    purchase_id: null,
+    purchase_no: null,
     received_at: r.received_at,
     last_moved_at: r.last_moved_at,
   };

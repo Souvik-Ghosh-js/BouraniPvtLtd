@@ -6,6 +6,7 @@ import { validate } from '../middleware/validate.js';
 import { requireRole } from '../middleware/auth.js';
 import { SLAB_SELECT, SLAB_ORDER, mapSlab } from '../utils/mappers.js';
 import { id as idSchema, boolish } from '../utils/schemas.js';
+import { isPublishedSlab, isHighlightSlab } from '../../db/lib/baseSeed.js';
 
 const router = Router();
 
@@ -34,14 +35,21 @@ router.post(
   validate(createSchema),
   asyncHandler(async (req, res) => {
     const { category_id, price, is_highlight } = req.body;
-    const [cat] = await query('SELECT id FROM categories WHERE id = ?', [category_id]);
+    const [cat] = await query('SELECT id, code, name FROM categories WHERE id = ?', [category_id]);
     if (!cat) throw new HttpError(400, 'Category not found');
-    const r = await query('INSERT INTO price_slabs (category_id, price, is_highlight, sort_order) VALUES (?, ?, ?, ?)', [
-      category_id,
-      price,
-      is_highlight ? 1 : 0,
-      price,
-    ]);
+
+    const dup = await query('SELECT id FROM price_slabs WHERE category_id = ? AND price = ?', [category_id, price]);
+    if (dup.length) {
+      throw new HttpError(409, `A ${cat.name} ₹${price} slab already exists. Duplicate price slabs are not allowed.`);
+    }
+
+    const highlight =
+      isHighlightSlab(cat.code, price) ? 1 : is_highlight !== undefined ? (is_highlight ? 1 : 0) : 0;
+
+    const r = await query(
+      'INSERT INTO price_slabs (category_id, price, is_highlight, is_active, sort_order) VALUES (?, ?, ?, 1, ?)',
+      [category_id, price, highlight, price],
+    );
     res.status(201).json(await getSlab(r.insertId));
   }),
 );
@@ -60,6 +68,18 @@ router.put(
     const id = Number(req.params.id);
     const existing = await getSlab(id);
     if (!existing) throw new HttpError(404, 'Price slab not found');
+
+    const published = isPublishedSlab(existing.category_code, existing.price);
+    const mustHighlight = isHighlightSlab(existing.category_code, existing.price);
+
+    if (req.body.is_active === false && published) {
+      throw new HttpError(403, `Published slab ${existing.label} cannot be deactivated.`);
+    }
+
+    if (req.body.is_highlight === false && mustHighlight) {
+      throw new HttpError(403, `The ₹650 signature highlight cannot be turned off on ${existing.label}.`);
+    }
+
     const sets = [];
     const params = [];
     for (const k of ['is_active', 'is_highlight']) {
