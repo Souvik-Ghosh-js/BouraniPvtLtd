@@ -5,6 +5,8 @@ import { validate } from '../middleware/validate.js';
 import { requireRole } from '../middleware/auth.js';
 import { getSettingsWithFlags, updateSettings } from '../services/settings.js';
 
+import { boolish } from '../utils/schemas.js';
+
 const router = Router();
 router.use(requireRole('ADMIN'));
 
@@ -21,6 +23,7 @@ const schema = z
     dead_stock_days: days,
     exchange_alert_days: days,
     credit_note_validity_days: days,
+    credit_note_cross_store_allowed: boolish.optional(),
   })
   .passthrough();
 
@@ -37,6 +40,10 @@ router.put(
   asyncHandler(async (req, res) => {
     const patch = { ...req.body };
     delete patch.whatsapp_enabled;
+    delete patch.whatsapp_template_name;
+    if (patch.credit_note_cross_store_allowed !== undefined) {
+      patch.credit_note_cross_store_allowed = patch.credit_note_cross_store_allowed ? '1' : '0';
+    }
     res.json(await updateSettings(patch));
   }),
 );

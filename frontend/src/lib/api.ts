@@ -1,7 +1,6 @@
 'use client';
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
-const TOKEN_KEY = 'bourani_token';
 
 export class ApiError extends Error {
   status: number;
@@ -12,12 +11,6 @@ export class ApiError extends Error {
     this.details = details;
   }
 }
-
-export const tokenStore = {
-  get: () => (typeof window === 'undefined' ? null : window.localStorage.getItem(TOKEN_KEY)),
-  set: (t: string) => window.localStorage.setItem(TOKEN_KEY, t),
-  clear: () => window.localStorage.removeItem(TOKEN_KEY),
-};
 
 type Query = Record<string, string | number | boolean | null | undefined>;
 
@@ -33,8 +26,6 @@ export function qs(params?: Query): string {
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  const token = tokenStore.get();
-  if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   let res: Response;
@@ -42,14 +33,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     res = await fetch(`${API_URL}${path}`, {
       method,
       headers,
+      credentials: 'include', // Send HttpOnly session cookie; no token in localStorage.
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError('Cannot reach server. Check your internet connection.', 0);
   }
 
-  if (res.status === 401 && !path.startsWith('/auth/login')) {
-    tokenStore.clear();
+  if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/me')) {
     if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
       window.location.href = '/login';
     }
@@ -79,11 +70,10 @@ export const api = {
 /** SWR fetcher: key is the API path (with query string). */
 export const fetcher = <T>(path: string) => request<T>('GET', path);
 
-/** Opens an authenticated binary (e.g. PDF) in a new tab. */
+/** Opens an authenticated binary (e.g. PDF) in a new tab using the HttpOnly session cookie. */
 export async function openAuthedFile(path: string) {
-  const token = tokenStore.get();
   const win = window.open('', '_blank');
-  const res = await fetch(`${API_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${API_URL}${path}`, { credentials: 'include' });
   if (!res.ok) {
     win?.close();
     throw new ApiError('Could not open file', res.status);

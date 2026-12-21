@@ -13,14 +13,16 @@ import { downloadCsv } from '@/lib/insights';
 interface DeadGroup {
   location_id: number;
   location_name: string;
-  vendor_id: number;
-  vendor_name: string;
+  vendor_id: number | null;
+  vendor_name: string | null;
   price_slab_id: number;
   slab_label: string;
   is_highlight: boolean;
   qty: number;
   oldest_received_at: string;
   max_age_days: number;
+  exchange_deadline?: string | null;
+  exchange_days_left?: number | null;
   cost_value: number | null;
 }
 interface DeadRes {
@@ -76,15 +78,21 @@ export default function DeadStockTab() {
     if (!data) return;
     downloadCsv(
       `dead_stock_${threshold}d`,
-      ['Location', 'Vendor', 'Slab', 'Qty', 'Oldest received', 'Max age (days)', 'Cost value'],
-      data.groups.map((g) => [g.location_name, g.vendor_name, g.slab_label, g.qty, fmtDate(g.oldest_received_at), g.max_age_days, g.cost_value ?? '']),
+      isStore
+        ? ['Location', 'Slab', 'Qty', 'Oldest received', 'Max age (days)']
+        : ['Location', 'Vendor', 'Slab', 'Qty', 'Oldest received', 'Max age (days)', 'Exchange deadline', 'Cost value'],
+      data.groups.map((g) =>
+        isStore
+          ? [g.location_name, g.slab_label, g.qty, fmtDate(g.oldest_received_at), g.max_age_days]
+          : [g.location_name, g.vendor_name ?? '', g.slab_label, g.qty, fmtDate(g.oldest_received_at), g.max_age_days, fmtDate(g.exchange_deadline), g.cost_value ?? ''],
+      ),
     );
   };
 
   return (
     <div>
       <FilterBar actions={<ExportButtons onExport={exportCsv} disabled={!data?.groups.length} />}>
-        <span className="text-[13px] font-medium text-slate-600">Not moved for</span>
+        <span className="text-[13px] font-medium text-slate-600">Received more than</span>
         <div className="flex items-center gap-2">
           <Input
             type="number"
@@ -131,7 +139,7 @@ export default function DeadStockTab() {
       ) : (
         <div className={`space-y-5 ${staleCls(stale)}`}>
           <StatStrip className="mb-0">
-            <StatCell label="Dead stock pieces" value={num(data.total_qty)} sub={`Unmoved for ${threshold}+ days`} />
+            <StatCell label="Dead stock pieces" value={num(data.total_qty)} sub={`Aged ${threshold}+ days from receipt`} />
             <StatCell label="Locations affected" value={num(byLocation.length)} />
             <StatCell label="₹650 pieces stuck" value={num(hlQty)} sub="Signature range in dead stock" highlight />
             {showCost && <StatCell label="Cost value blocked" value={inr(totalCost)} />}
@@ -139,19 +147,20 @@ export default function DeadStockTab() {
 
           <Card padded={false}>
             <div className="px-5 pt-5">
-              <CardHeader title={<TitleWithSpinner refreshing={refreshing}>Slow-moving stock</TitleWithSpinner>} subtitle="In-stock pieces whose last movement is older than the threshold. Consider transferring to a faster branch or returning to the vendor." />
+              <CardHeader title={<TitleWithSpinner refreshing={refreshing}>Slow-moving stock</TitleWithSpinner>} subtitle="In-stock pieces aged from original receipt date (transfers do not reset the clock), staying visible through the vendor exchange deadline." />
             </div>
             {byLocation.length === 0 ? (
-              <EmptyState title="No dead stock" description={`Every piece has moved within the last ${threshold} days.`} />
+              <EmptyState title="No dead stock" description={`Every piece was received within the last ${threshold} days.`} />
             ) : (
               <Table>
                 <THead>
                   <tr>
-                    <Th>Vendor</Th>
+                    {!isStore && <Th>Vendor</Th>}
                     <Th>Slab</Th>
                     <Th align="right">Qty</Th>
                     <Th>Oldest received</Th>
                     <Th>Max age</Th>
+                    {!isStore && <Th>Exchange by</Th>}
                     {showCost && <Th align="right">Cost value</Th>}
                   </tr>
                 </THead>
@@ -159,7 +168,7 @@ export default function DeadStockTab() {
                   {byLocation.map(([locId, e]) => (
                     <Fragment key={locId}>
                       <tr className="bg-[#fbfaf9]">
-                        <td colSpan={showCost ? 6 : 5} className="border-b border-slate-200 px-4 py-2.5 text-[13px]">
+                        <td colSpan={isStore ? 4 : showCost ? 7 : 6} className="border-b border-slate-200 px-4 py-2.5 text-[13px]">
                           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
                             <MapPin className="h-3.5 w-3.5 text-slate-400" />
                             {e.name}
@@ -170,9 +179,9 @@ export default function DeadStockTab() {
                         </td>
                       </tr>
                       {e.rows.map((g) => (
-                        <Tr key={`${g.location_id}-${g.vendor_id}-${g.price_slab_id}`} className={cn(g.is_highlight && 'bg-gold-50/60 hover:bg-gold-50')}>
-                          <Td className="pl-8">{g.vendor_name}</Td>
-                          <Td>
+                        <Tr key={`${g.location_id}-${g.vendor_id ?? 'x'}-${g.price_slab_id}`} className={cn(g.is_highlight && 'bg-gold-50/60 hover:bg-gold-50')}>
+                          {!isStore && <Td className="pl-8">{g.vendor_name}</Td>}
+                          <Td className={isStore ? 'pl-8' : undefined}>
                             <SlabChip label={g.slab_label} price={0} highlight={g.is_highlight} size="sm" />
                           </Td>
                           <Td align="right" className="font-semibold text-slate-900">
@@ -180,6 +189,7 @@ export default function DeadStockTab() {
                           </Td>
                           <Td>{fmtDate(g.oldest_received_at)}</Td>
                           <Td>{ageBadge(g.max_age_days)}</Td>
+                          {!isStore && <Td>{g.exchange_deadline ? fmtDate(g.exchange_deadline) : '—'}</Td>}
                           {showCost && <Td align="right">{inr(g.cost_value)}</Td>}
                         </Tr>
                       ))}

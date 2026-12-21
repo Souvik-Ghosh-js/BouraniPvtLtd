@@ -1,8 +1,9 @@
-import { config } from './config.js';
+import { config, validateProductionConfig } from './config.js';
 import { initDb, pingDb, closeDb } from './db.js';
 import app from './app.js';
 
 async function main() {
+  validateProductionConfig();
   await initDb(); // no-op in mysql mode; starts embedded MySQL + restores snapshot in local mode
   const server = app.listen(config.port, async () => {
     const dbOk = await pingDb();

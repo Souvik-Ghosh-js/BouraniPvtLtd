@@ -160,6 +160,7 @@ export function StatusBadge({ status }: { status: string }) {
   const map: Record<string, [BadgeTone, string]> = {
     IN_STOCK: ['green', 'In Stock'],
     SOLD: ['blue', 'Sold'],
+    WHOLESALE_DISPATCHED: ['blue', 'Wholesale Dispatched'],
     RETURNED_TO_VENDOR: ['purple', 'Returned to Vendor'],
     DAMAGED: ['red', 'Damaged'],
     COMPLETED: ['green', 'Completed'],
@@ -169,6 +170,10 @@ export function StatusBadge({ status }: { status: string }) {
     EXPIRED: ['amber', 'Expired'],
     RETURN: ['purple', 'Return'],
     EXCHANGE: ['blue', 'Exchange'],
+    PENDING: ['amber', 'Pending replacement'],
+    RECEIVED: ['green', 'Replacement received'],
+    NOT_APPLICABLE: ['gray', '—'],
+    AT_OTHER_BRANCH: ['blue', 'At other branch'],
   };
   const [tone, label] = map[status] ?? ['gray', status];
   return <Badge tone={tone}>{label}</Badge>;

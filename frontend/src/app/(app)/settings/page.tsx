@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { mutate as globalMutate } from 'swr';
 import { toast } from 'sonner';
-import { Building, SlidersHorizontal, MessageCircle, Tags, Plus, Save, Star, CheckCircle2, Link2, Loader2 } from 'lucide-react';
+import { Building, SlidersHorizontal, MessageCircle, Tags, Save, Star, CheckCircle2, Link2, Plus } from 'lucide-react';
 import RoleGate from '@/components/RoleGate';
 import { Badge, Button, Card, CardHeader, ErrorBox, Field, Input, PageHeader, Select, Skeleton, SlabChip, Table, TableSkeleton, TBody, Td, Textarea, Th, THead, Toggle, Tr, cn } from '@/components/ui';
 import { useApi, useMeta } from '@/lib/hooks';
@@ -27,6 +27,7 @@ type SettingsForm = {
   dead_stock_days: string;
   exchange_alert_days: string;
   credit_note_validity_days: string;
+  credit_note_cross_store_allowed: boolean;
 };
 
 function toForm(s: Settings): SettingsForm {
@@ -39,6 +40,7 @@ function toForm(s: Settings): SettingsForm {
     dead_stock_days: String(s.dead_stock_days ?? ''),
     exchange_alert_days: String(s.exchange_alert_days ?? ''),
     credit_note_validity_days: String(s.credit_note_validity_days ?? ''),
+    credit_note_cross_store_allowed: s.credit_note_cross_store_allowed !== false,
   };
 }
 
@@ -72,7 +74,7 @@ function SettingsInner() {
         credit_note_validity_days: Number(f.credit_note_validity_days),
       };
       if (Object.values(nums).some((n) => !Number.isFinite(n) || n < 1 || !Number.isInteger(n))) return toast.error('Day values must be whole numbers of 1 or more');
-      body = nums;
+      body = { ...nums, credit_note_cross_store_allowed: f.credit_note_cross_store_allowed };
     }
     setSaving(section);
     try {
@@ -141,7 +143,7 @@ function SettingsInner() {
                 subtitle="Thresholds for alerts and credit notes"
               />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <Field label="Dead stock after (days)" hint="Unmoved pieces older than this are flagged">
+                <Field label="Dead stock after (days)" hint="Pieces received more than this many days ago are flagged">
                   <Input type="number" min={1} value={f.dead_stock_days} onChange={(e) => set('dead_stock_days', e.target.value)} />
                 </Field>
                 <Field label="Exchange alert (days)" hint="Warn this many days before a vendor exchange window closes">
@@ -150,6 +152,13 @@ function SettingsInner() {
                 <Field label="Credit note validity (days)" hint="Customer credit notes expire after this">
                   <Input type="number" min={1} value={f.credit_note_validity_days} onChange={(e) => set('credit_note_validity_days', e.target.value)} />
                 </Field>
+              </div>
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                <Toggle
+                  checked={f.credit_note_cross_store_allowed}
+                  onChange={(v) => setF((p) => (p ? { ...p, credit_note_cross_store_allowed: v } : p))}
+                  label="Allow cross-store credit note redemption (tracks issuing & honouring store in ledger)"
+                />
               </div>
               <div className="mt-5 flex justify-end">
                 <Button icon={<Save className="h-4 w-4" />} loading={saving === 'ops'} onClick={() => save('ops')}>
@@ -172,17 +181,21 @@ function SettingsInner() {
                   <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                   <div className="text-sm">
                     <Badge tone="green">Cloud API connected</Badge>
-                    <p className="mt-1.5 text-emerald-800">Invoices are sent automatically as PDF documents through the WhatsApp Business Cloud API.</p>
+                    <p className="mt-1.5 text-emerald-800">
+                      Invoices are sent automatically on billing as PDF documents via approved template{' '}
+                      <span className="font-mono font-semibold">{data.whatsapp_template_name || 'bourani_invoice_pdf'}</span> (works outside 24h chat window).
+                    </p>
                   </div>
                 </div>
               ) : (
                 <div className="flex items-start gap-3 rounded-xl border border-amber-200/70 bg-[#fdf3e1] p-4">
                   <Link2 className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                   <div className="text-sm">
-                    <Badge tone="amber">Using WhatsApp click-to-chat links</Badge>
+                    <Badge tone="amber">Cloud API credentials missing</Badge>
                     <p className="mt-1.5 text-amber-900">
-                      Staff tap “Share on WhatsApp” and send a pre-filled message with the invoice link. To send automatically, configure the WhatsApp Cloud API keys in the
-                      server environment.
+                      Approved template <span className="font-mono font-semibold">{data.whatsapp_template_name || 'bourani_invoice_pdf'}</span> is configured, but{' '}
+                      <span className="font-mono">WHATSAPP_TOKEN</span> / <span className="font-mono">WHATSAPP_PHONE_NUMBER_ID</span> are empty on the server.
+                      Configure them to enable automatic PDF sending upon billing.
                     </p>
                   </div>
                 </div>
@@ -235,18 +248,48 @@ function SlabsCard() {
   const { data: slabs, error, mutate } = useApi<Slab[]>('/slabs');
   const [busy, setBusy] = useState<string | null>(null);
   const [orders, setOrders] = useState<Record<number, string>>({});
-  const [newSlab, setNewSlab] = useState<{ category_id: number | ''; price: string; is_highlight: boolean }>({ category_id: '', price: '', is_highlight: false });
-  const [adding, setAdding] = useState(false);
+  const [categoryId, setCategoryId] = useState<string>('');
+  const [price, setPrice] = useState<string>('');
+  const [isHighlight, setIsHighlight] = useState<boolean>(false);
+  const [adding, setAdding] = useState<boolean>(false);
 
   const categories = useMemo(() => meta?.categories ?? [], [meta?.categories]);
 
   useEffect(() => {
-    if (!newSlab.category_id && categories.length) setNewSlab((p) => ({ ...p, category_id: categories[0].id }));
-  }, [categories, newSlab.category_id]);
+    if (categories.length && !categoryId) {
+      setCategoryId(String(categories[0].id));
+    }
+  }, [categories, categoryId]);
 
   const refresh = () => {
     mutate();
     globalMutate('/meta');
+  };
+
+  const addSlab = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericPrice = Number(price);
+    if (!categoryId) return toast.error('Select a category');
+    if (!Number.isInteger(numericPrice) || numericPrice <= 0) {
+      return toast.error('Enter a valid whole-rupee price');
+    }
+
+    setAdding(true);
+    try {
+      await api.post<Slab>('/slabs', {
+        category_id: Number(categoryId),
+        price: numericPrice,
+        is_highlight: isHighlight,
+      });
+      setPrice('');
+      setIsHighlight(false);
+      refresh();
+      toast.success(`Added ₹${numericPrice} slab`);
+    } catch (err) {
+      toast.error(errMsg(err));
+    } finally {
+      setAdding(false);
+    }
   };
 
   const update = async (s: Slab, body: Partial<Pick<Slab, 'is_active' | 'is_highlight' | 'sort_order'>>, key: string) => {
@@ -278,23 +321,6 @@ function SlabsCard() {
     });
   };
 
-  const add = async () => {
-    const price = Number(newSlab.price);
-    if (!newSlab.category_id) return toast.error('Select a category');
-    if (!Number.isFinite(price) || price <= 0 || price > 9999) return toast.error('Enter a price between ₹1 and ₹9,999');
-    setAdding(true);
-    try {
-      const s = await api.post<Slab>('/slabs', { category_id: newSlab.category_id, price: Math.round(price), is_highlight: newSlab.is_highlight });
-      toast.success(`${s.label ?? 'Slab'} added`);
-      setNewSlab((p) => ({ ...p, price: '', is_highlight: false }));
-      refresh();
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setAdding(false);
-    }
-  };
-
   const byCat = categories.map((c) => ({
     cat: c,
     rows: (slabs ?? []).filter((s) => s.category_id === c.id).sort((a, b) => a.sort_order - b.sort_order || a.price - b.price),
@@ -311,27 +337,37 @@ function SlabsCard() {
         subtitle="Every piece is tagged with a fixed MRP slab. Highlighted slabs (★ ₹650 Signature Range) get the gold treatment across the app."
       />
 
-      <div className="mb-5 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-[#fbfaf9] p-4">
-        <p className="w-full text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500">Add a price slab</p>
-        <Field label="Category">
-          <Select value={newSlab.category_id} onChange={(e) => setNewSlab((p) => ({ ...p, category_id: e.target.value ? Number(e.target.value) : '' }))} className="w-40">
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="MRP (₹)">
-          <Input type="number" min={1} max={9999} value={newSlab.price} onChange={(e) => setNewSlab((p) => ({ ...p, price: e.target.value }))} placeholder="e.g. 1450" className="w-36" />
-        </Field>
-        <div className="pb-2">
-          <Toggle checked={newSlab.is_highlight} onChange={(v) => setNewSlab((p) => ({ ...p, is_highlight: v }))} label="Highlight (gold)" />
+      <form onSubmit={addSlab} className="mb-5 rounded-xl border border-slate-200 bg-[#fbfaf9] p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end">
+          <Field label="Category">
+            <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.code})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Price (₹)">
+            <Input
+              type="number"
+              min={1}
+              max={99999}
+              placeholder="e.g. 1050"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+            />
+          </Field>
+          <div className="pb-1">
+            <Toggle checked={isHighlight} onChange={setIsHighlight} label="Highlight slab" />
+          </div>
+          <div className="flex sm:justify-end">
+            <Button type="submit" icon={<Plus className="h-4 w-4" />} loading={adding}>
+              Add slab
+            </Button>
+          </div>
         </div>
-        <Button icon={<Plus className="h-4 w-4" />} loading={adding} onClick={add}>
-          Add slab
-        </Button>
-      </div>
+      </form>
 
       {error && !slabs ? (
         <ErrorBox error={error} onRetry={() => mutate()} />
@@ -376,24 +412,27 @@ function SlabsCard() {
                           <SlabChip price={s.price} highlight={s.is_highlight} />
                         </Td>
                         <Td align="center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <Toggle checked={s.is_active} onChange={(v) => busy !== `active-${s.id}` && update(s, { is_active: v }, `active-${s.id}`)} />
-                            {busy === `active-${s.id}` && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+                          <div className="inline-flex justify-center">
+                            <Toggle
+                              checked={Boolean(s.is_active)}
+                              disabled={busy === `active-${s.id}`}
+                              onChange={(v) => update(s, { is_active: v }, `active-${s.id}`)}
+                              label=""
+                            />
                           </div>
                         </Td>
                         <Td align="center">
                           <button
                             type="button"
-                            disabled={busy === `hl-${s.id}`}
-                            onClick={() => update(s, { is_highlight: !s.is_highlight }, `hl-${s.id}`)}
+                            disabled={busy === `highlight-${s.id}`}
+                            onClick={() => update(s, { is_highlight: !s.is_highlight }, `highlight-${s.id}`)}
                             className={cn(
-                              'inline-flex h-8 w-8 items-center justify-center rounded-full transition active:scale-[0.94] disabled:opacity-60',
-                              s.is_highlight ? 'bg-gold-100 text-gold-600 hover:bg-gold-200' : 'text-slate-300 hover:bg-slate-100 hover:text-slate-500',
+                              'inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors',
+                              s.is_highlight ? 'bg-gold-100 text-gold-600' : 'text-slate-300 hover:bg-slate-100 hover:text-slate-500',
                             )}
-                            aria-label={s.is_highlight ? 'Remove highlight' : 'Highlight slab'}
-                            title={s.is_highlight ? 'Remove highlight' : 'Highlight slab'}
+                            title={s.is_highlight ? 'Highlighted slab' : 'Toggle highlight'}
                           >
-                            {busy === `hl-${s.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Star className="h-4 w-4" fill={s.is_highlight ? 'currentColor' : 'none'} />}
+                            <Star className="h-4 w-4" fill={s.is_highlight ? 'currentColor' : 'none'} />
                           </button>
                         </Td>
                         <Td align="right">

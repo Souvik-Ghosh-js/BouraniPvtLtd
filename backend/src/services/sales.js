@@ -46,7 +46,10 @@ export async function createSale(conn, user, input, { at = new Date() } = {}) {
     throw new HttpError(400, `Payments total Rs. ${paid.toFixed(2)} but the bill amount is Rs. ${net.toFixed(2)}`);
   }
 
-  // Credit notes: aggregate per code, lock, validate, deduct.
+  // Credit notes: aggregate per code, lock, validate policy & customer binding, deduct.
+  const st = await getSettings(conn);
+  const crossStoreAllowed = String(st.credit_note_cross_store_allowed) !== '0';
+  const phone = cleanPhone(input.customer_phone);
   const today = istDate(at);
   const cnUse = new Map();
   for (const p of payments) {
@@ -55,7 +58,7 @@ export async function createSale(conn, user, input, { at = new Date() } = {}) {
     if (!code) throw new HttpError(400, 'Credit note code is required for CREDIT_NOTE payments');
     cnUse.set(code, round2((cnUse.get(code) || 0) + Number(p.amount)));
   }
-  const cnIds = new Map();
+  const cnMeta = new Map();
   for (const [code, amount] of cnUse) {
     const [cn] = await q(conn, 'SELECT * FROM credit_notes WHERE code = ? FOR UPDATE', [code]);
     if (!cn) throw new HttpError(400, `Credit note ${code} not found`);
@@ -64,20 +67,32 @@ export async function createSale(conn, user, input, { at = new Date() } = {}) {
     if (cn.expires_at && String(cn.expires_at) < today) {
       throw new HttpError(400, `Credit note ${code} expired on ${cn.expires_at}`);
     }
+    if (!crossStoreAllowed && Number(cn.location_id) !== Number(loc.id)) {
+      throw new HttpError(400, `Credit note ${code} can only be redeemed at its issuing store`);
+    }
+    // Bind redemption to the customer mobile when the credit note was issued to a specific customer.
+    const cnPhone = tenDigitPhone(cn.customer_phone);
+    if (cnPhone) {
+      if (!phone) {
+        throw new HttpError(400, `Enter the customer mobile number to redeem credit note ${code}`);
+      }
+      if (phone !== cnPhone) {
+        throw new HttpError(400, `Credit note ${code} can only be redeemed by the customer it was issued to`);
+      }
+    }
     if (Number(cn.balance) + 0.001 < amount) {
       throw new HttpError(400, `Credit note ${code} has only Rs. ${Number(cn.balance).toFixed(2)} balance`);
     }
     const newBal = round2(Number(cn.balance) - amount);
-    await q(conn, 'UPDATE credit_notes SET balance = ?, status = ? WHERE id = ?', [
-      newBal,
-      newBal <= 0.001 ? 'REDEEMED' : 'ACTIVE',
-      cn.id,
-    ]);
-    cnIds.set(code, cn.id);
+    await q(
+      conn,
+      'UPDATE credit_notes SET balance = ?, status = ?, redeemed_location_id = ?, redeemed_at = ? WHERE id = ?',
+      [newBal, newBal <= 0.001 ? 'REDEEMED' : 'ACTIVE', loc.id, at, cn.id],
+    );
+    cnMeta.set(code, { id: cn.id, issued_location_id: cn.location_id });
   }
 
   // Customer upsert by phone
-  const phone = cleanPhone(input.customer_phone);
   const custName = input.customer_name ? String(input.customer_name).trim() || null : null;
   let customerId = null;
   if (phone) {
@@ -103,14 +118,24 @@ export async function createSale(conn, user, input, { at = new Date() } = {}) {
   ]);
   if (payments.length) {
     await conn.query('INSERT INTO sale_payments (sale_id, mode, amount, reference, credit_note_id) VALUES ?', [
-      payments.map((p) => [
-        saleId,
-        p.mode,
-        round2(p.amount),
-        p.reference || null,
-        p.mode === 'CREDIT_NOTE' ? cnIds.get(String(p.credit_note_code).trim().toUpperCase()) : null,
-      ]),
+      payments.map((p) => {
+        const meta = p.mode === 'CREDIT_NOTE' ? cnMeta.get(String(p.credit_note_code).trim().toUpperCase()) : null;
+        return [saleId, p.mode, round2(p.amount), p.reference || null, meta ? meta.id : null];
+      }),
     ]);
+    const redemptions = [];
+    for (const [code, amount] of cnUse) {
+      const meta = cnMeta.get(code);
+      redemptions.push([meta.id, saleId, meta.issued_location_id, loc.id, round2(amount), 'APPLIED', user.id, at]);
+    }
+    if (redemptions.length) {
+      await conn.query(
+        `INSERT INTO credit_note_redemptions
+           (credit_note_id, sale_id, issued_location_id, redeemed_location_id, amount, status, created_by, created_at)
+         VALUES ?`,
+        [redemptions],
+      );
+    }
   }
   await q(conn, "UPDATE items SET status = 'SOLD', sold_at = ? WHERE id IN (?)", [at, items.map((it) => it.id)]);
   await writeLedger(
@@ -213,10 +238,11 @@ export async function getSale(conn, id, { settings } = {}) {
 }
 
 async function uniqueCreditNoteCode(conn, at) {
+  // 12 unambiguous uppercase alphanumeric chars = 60 bits of entropy (20 chars total with CN + YYMMDD).
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (let attempt = 0; attempt < 10; attempt++) {
     let rand = '';
-    const bytes = crypto.randomBytes(4);
+    const bytes = crypto.randomBytes(12);
     for (const b of bytes) rand += alphabet[b % alphabet.length];
     const code = `CN${yymmdd(at)}${rand}`;
     const rows = await q(conn, 'SELECT id FROM credit_notes WHERE code = ?', [code]);
@@ -226,10 +252,13 @@ async function uniqueCreditNoteCode(conn, at) {
 }
 
 export const CN_SELECT = `
-  SELECT cn.id, cn.code, cn.customer_name, cn.customer_phone, cn.location_id, l.name AS location_name,
+  SELECT cn.id, cn.code, cn.customer_name, cn.customer_phone,
+         cn.location_id, l.name AS location_name,
+         cn.redeemed_location_id, rl.name AS redeemed_location_name, cn.redeemed_at,
          cn.amount, cn.balance, cn.status, cn.expires_at, cn.created_at, s.invoice_no AS sale_invoice_no
     FROM credit_notes cn
     JOIN locations l ON l.id = cn.location_id
+    LEFT JOIN locations rl ON rl.id = cn.redeemed_location_id
     LEFT JOIN sale_returns sr ON sr.id = cn.sale_return_id
     LEFT JOIN sales s ON s.id = sr.sale_id`;
 
@@ -244,6 +273,9 @@ export function mapCreditNote(r) {
     customer_phone: r.customer_phone,
     location_id: r.location_id,
     location_name: r.location_name,
+    redeemed_location_id: r.redeemed_location_id ?? null,
+    redeemed_location_name: r.redeemed_location_name ?? null,
+    redeemed_at: r.redeemed_at ?? null,
     amount: Number(r.amount),
     balance: Number(r.balance),
     status,
@@ -251,6 +283,40 @@ export function mapCreditNote(r) {
     created_at: r.created_at,
     sale_invoice_no: r.sale_invoice_no ?? null,
   };
+}
+
+/**
+ * Exact paise-level proportional allocation of net_amount across ALL sale_items using
+ * the largest-remainder method. Guarantees sum(item_paid_paise) === net_paise exactly,
+ * regardless of return order.
+ */
+export function allocatePaidAmountsPaise(allItems, netAmount) {
+  const netPaise = Math.round(Number(netAmount || 0) * 100);
+  const pricePaiseList = allItems.map((it) => Math.round(Number(it.price || 0) * 100));
+  const grossPaise = pricePaiseList.reduce((a, b) => a + b, 0);
+  const result = new Map();
+  if (allItems.length === 0) return result;
+  if (grossPaise <= 0 || netPaise <= 0) {
+    for (const it of allItems) result.set(Number(it.id), 0);
+    return result;
+  }
+
+  const allocations = allItems.map((it, idx) => {
+    const p = pricePaiseList[idx];
+    const exact = (p * netPaise) / grossPaise;
+    const base = Math.floor(exact);
+    return { id: Number(it.id), base, rem: exact - base };
+  });
+  const baseSum = allocations.reduce((a, x) => a + x.base, 0);
+  let leftover = netPaise - baseSum;
+  // Deterministic tie-breaker by sale_item id ascending.
+  const order = [...allocations].sort((a, b) => b.rem - a.rem || a.id - b.id);
+  for (let i = 0; i < order.length && leftover > 0; i++) {
+    order[i].base += 1;
+    leftover -= 1;
+  }
+  for (const a of allocations) result.set(a.id, a.base);
+  return result;
 }
 
 /**
@@ -282,10 +348,14 @@ export async function returnSale(conn, user, saleId, input, { at = new Date() } 
   }
   if (problems.length) throw new HttpError(400, problems.join('; '), problems);
 
-  const gross = Number(sale.gross_amount);
-  const ratio = gross > 0 ? Number(sale.net_amount) / gross : 1;
-  const lineAmounts = sis.map((si) => round2(Number(si.price) * ratio));
-  const total = Math.round(sis.reduce((a, si) => a + Number(si.price), 0) * ratio);
+  // Exact paise allocation across ALL items on the invoice so every line matches what
+  // was actually paid and total_amount === credit_note.amount === sum(sale_return_items.amount).
+  const allSaleItems = await q(conn, 'SELECT id, price FROM sale_items WHERE sale_id = ? ORDER BY id', [saleId]);
+  const paidPaiseMap = allocatePaidAmountsPaise(allSaleItems, sale.net_amount);
+  const linePaise = sis.map((si) => paidPaiseMap.get(Number(si.id)) ?? 0);
+  const lineAmounts = linePaise.map((p) => p / 100);
+  const totalPaise = linePaise.reduce((a, b) => a + b, 0);
+  const total = totalPaise / 100;
 
   const returnNo = await nextSaleReturnNo(conn, at);
   const r = await q(
@@ -386,6 +456,11 @@ export async function cancelSale(conn, user, saleId, input, { at = new Date() } 
       p.credit_note_id,
     ]);
   }
+  await q(
+    conn,
+    "UPDATE credit_note_redemptions SET status = 'REVERSED', reversed_at = ? WHERE sale_id = ? AND status = 'APPLIED'",
+    [at, saleId],
+  );
   const note = `Cancelled: ${input.reason || ''}`.trim();
   await q(
     conn,

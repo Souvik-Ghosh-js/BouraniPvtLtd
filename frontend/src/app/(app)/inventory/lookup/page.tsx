@@ -55,8 +55,9 @@ function LookupInner() {
   }, []);
 
   const pushRecent = useCallback((it: ItemLookup) => {
+    if (it.cross_branch || !it.id || !it.serial || !it.barcode) return;
     setRecent((prev) => {
-      const next = [{ id: it.id, serial: it.serial, barcode: it.barcode, slab_label: it.slab_label, mrp: it.mrp, is_highlight: it.is_highlight, status: it.status }, ...prev.filter((p) => p.id !== it.id)].slice(0, 10);
+      const next = [{ id: it.id!, serial: it.serial!, barcode: it.barcode!, slab_label: it.slab_label, mrp: it.mrp, is_highlight: it.is_highlight, status: it.status as ItemSummary['status'] }, ...prev.filter((p) => p.id !== it.id)].slice(0, 10);
       try {
         sessionStorage.setItem(RECENT_KEY, JSON.stringify(next));
       } catch {
@@ -108,7 +109,7 @@ function LookupInner() {
       toast.success(target === 'DAMAGED' ? 'Marked as damaged' : 'Restored to stock');
       setAdjustOpen(false);
       setReason('');
-      await lookup(item.barcode);
+      if (item.barcode) await lookup(item.barcode);
     } catch (e) {
       toast.error(errMsg(e));
     } finally {
@@ -164,6 +165,28 @@ function LookupInner() {
         <Card>
           <EmptyState icon={<ScanSearch className="h-6 w-6" />} title="Scan a piece to begin" description="You'll see its price slab, status, current location, supplier (for exchange) and every movement since it arrived." />
         </Card>
+      ) : item.cross_branch ? (
+        <Card>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <SlabChip label={item.slab_label} price={item.mrp} highlight={item.is_highlight} />
+              <StatusBadge status="AT_OTHER_BRANCH" />
+            </div>
+            <p className="text-sm text-slate-600">
+              This piece belongs to another branch. For customer and supplier privacy, only quantity by price slab is shown across branches.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {(item.availability_by_branch ?? []).map((b) => (
+                <span key={b.location_id} className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm text-slate-800">
+                  {b.location_name}: <b>{b.qty}</b> pcs
+                </span>
+              ))}
+            </div>
+            <Link href="/availability">
+              <Button variant="outline">Open branch availability matrix</Button>
+            </Link>
+          </div>
+        </Card>
       ) : (
         <div className={cn('grid animate-fade gap-5 lg:grid-cols-3', staleCls(loading))}>
           <div className="space-y-5 lg:col-span-2">
@@ -179,12 +202,16 @@ function LookupInner() {
                   <div className="mt-3.5 flex flex-wrap items-center gap-2">
                     <SlabChip label={item.slab_label} price={item.mrp} highlight={item.is_highlight} />
                     <StatusBadge status={item.status} />
-                    <Badge tone={item.age_days > 90 ? 'red' : item.age_days > 45 ? 'amber' : 'gray'}>{item.age_days} days old</Badge>
+                    {item.age_days !== undefined && (
+                      <Badge tone={item.age_days > 90 ? 'red' : item.age_days > 45 ? 'amber' : 'gray'}>{item.age_days} days old</Badge>
+                    )}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 bg-white px-4 py-3">
-                  <Barcode value={item.barcode} height={52} width={1.6} fontSize={13} />
-                </div>
+                {item.barcode && (
+                  <div className="rounded-lg border border-slate-200 bg-white px-4 py-3">
+                    <Barcode value={item.barcode} height={52} width={1.6} fontSize={13} />
+                  </div>
+                )}
               </div>
               <div className="grid grid-cols-2 border-t border-slate-200 sm:grid-cols-4">
                 <Fact label="Location" value={<span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-slate-400" />{item.location_name}</span>} />
@@ -200,7 +227,7 @@ function LookupInner() {
               </div>
               {(isAdmin || canExchange) && (
                 <div className="flex flex-wrap gap-2 border-t border-slate-200 bg-[#f8f7f5] px-5 py-3.5">
-                  {canExchange && (
+                  {canExchange && item.barcode && (
                     <Link href={`/vendor-returns/new?vendor_id=${item.vendor_id}&code=${encodeURIComponent(item.barcode)}`}>
                       <Button variant="gold" icon={<Repeat className="h-4 w-4" />}>
                         Start vendor exchange
@@ -327,14 +354,7 @@ function LookupInner() {
                 </>
               ) : (
                 <div className="space-y-2 text-[13.5px]">
-                  {item.vendor_name && <div className="text-[15px] font-bold text-slate-900">{item.vendor_name}</div>}
-                  <p className="text-slate-500">Full supplier details and exchange deadlines are visible to head office / warehouse staff. Contact head office to arrange an exchange.</p>
-                  {item.exchange_deadline && (
-                    <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <span>Exchange by {fmtDate(item.exchange_deadline)}</span>
-                      <DaysLeftBadge days={item.exchange_days_left} />
-                    </div>
-                  )}
+                  <p className="text-slate-500">Supplier details and exchange deadlines are visible to head office and warehouse staff only. Contact head office to arrange an exchange.</p>
                 </div>
               )}
             </Card>

@@ -69,14 +69,27 @@ export interface SaleReturnRow {
 }
 
 export interface SaleShare {
-  public_url?: string;
+  public_url?: string | null;
+  expires_at?: string | null;
   whatsapp_link?: string;
+}
+
+export interface SaleWhatsAppResult {
+  sent: boolean;
+  mode?: 'template' | 'fallback_link' | 'skipped';
+  template_name?: string | null;
+  error?: string;
+  reason?: string;
+  whatsapp_link?: string;
+  message_id?: string | null;
 }
 
 export interface SaleDetail extends SaleRow {
   notes?: string | null;
   cancel_reason?: string | null;
   cancelled_at?: string | null;
+  whatsapp_sent_at?: string | null;
+  whatsapp?: SaleWhatsAppResult;
   location: Location;
   items: SaleItem[];
   payments: SalePayment[];
@@ -156,6 +169,8 @@ export interface TransferRow {
   from_location_name: string;
   to_location_id: number;
   to_location_name: string;
+  to_location_type?: string;
+  is_wholesale?: boolean;
   total_qty: number;
   total_mrp: number;
   vehicle_no?: string | null;
@@ -182,14 +197,22 @@ export interface TransferDetail extends TransferRow {
 
 /* ----------------------------------------------------------- Vendor returns */
 export type VendorReturnType = 'RETURN' | 'EXCHANGE';
+export type ExchangeStatus = 'NOT_APPLICABLE' | 'PENDING' | 'RECEIVED';
 
 export interface VendorReturnRow {
   id: number;
   return_no: string;
   vendor_id: number;
   vendor_name: string;
+  location_id?: number;
   location_name?: string | null;
   type: VendorReturnType;
+  exchange_status?: ExchangeStatus;
+  replacement_purchase_id?: number | null;
+  replacement_purchase_no?: string | null;
+  replacement_qty?: number | null;
+  received_at?: string | null;
+  received_by_name?: string | null;
   total_qty: number;
   total_cost: number;
   created_at: string;
@@ -200,6 +223,7 @@ export interface VendorReturnDetail extends VendorReturnRow {
   notes?: string | null;
   vendor: Vendor;
   items: { item_id: number; serial: number; barcode: string; slab_label: string; unit_cost: number; purchase_no: string; received_at: string }[];
+  replacement_purchase?: PurchaseDetail | null;
 }
 
 /* ----------------------------------------------------------- Item lookup */

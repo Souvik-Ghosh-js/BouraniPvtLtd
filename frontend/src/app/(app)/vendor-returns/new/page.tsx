@@ -87,7 +87,7 @@ function NewVendorReturn() {
         } catch {
           /* vendor card falls back to vendor list */
         }
-        if (!vendorId) {
+        if (!vendorId && item.vendor_id) {
           setVendorId(item.vendor_id);
           toast.success(`Vendor locked: ${item.vendor_name}`);
         }

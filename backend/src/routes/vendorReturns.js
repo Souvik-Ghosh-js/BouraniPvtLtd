@@ -4,8 +4,8 @@ import { query, withTransaction } from '../db.js';
 import { asyncHandler, HttpError, paging, optInt } from '../utils/http.js';
 import { validate } from '../middleware/validate.js';
 import { requireRole } from '../middleware/auth.js';
-import { optStr, id as idSchema, idArray, codeArray } from '../utils/schemas.js';
-import { createVendorReturn, getVendorReturn, VR_LIST_SELECT } from '../services/vendorReturns.js';
+import { optStr, id as idSchema, optId, dateStr, money, idArray, codeArray } from '../utils/schemas.js';
+import { createVendorReturn, receiveVendorExchange, getVendorReturn, VR_LIST_SELECT } from '../services/vendorReturns.js';
 
 const router = Router();
 router.use(requireRole('ADMIN', 'WAREHOUSE'));
@@ -20,6 +20,10 @@ router.get(
     if (vendorId) {
       where.push('vr.vendor_id = ?');
       params.push(vendorId);
+    }
+    if (req.query.exchange_status && ['PENDING', 'RECEIVED', 'NOT_APPLICABLE'].includes(String(req.query.exchange_status))) {
+      where.push('vr.exchange_status = ?');
+      params.push(String(req.query.exchange_status));
     }
     const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const [cnt] = await query(`SELECT COUNT(*) AS n FROM vendor_returns vr ${w}`, params);
@@ -51,6 +55,36 @@ router.post(
       return getVendorReturn(conn, id);
     });
     res.status(201).json(vr);
+  }),
+);
+
+const receiveLineSchema = z.object({
+  price_slab_id: idSchema,
+  qty: z.coerce.number().int().min(1, 'Quantity must be at least 1').max(5000, 'Max 5000 pieces per line'),
+  unit_cost: money.default(0),
+  design_ref: optStr(80),
+  color: optStr(50),
+  description: optStr(255),
+});
+
+const receiveSchema = z.object({
+  location_id: optId,
+  vendor_invoice_no: optStr(60),
+  invoice_date: dateStr,
+  notes: optStr(5000),
+  lines: z.array(receiveLineSchema).min(1, 'Add at least one replacement slab line').max(200),
+});
+
+router.post(
+  '/:id/receive',
+  validate(receiveSchema),
+  asyncHandler(async (req, res) => {
+    const vrId = Number(req.params.id);
+    const vr = await withTransaction(async (conn) => {
+      await receiveVendorExchange(conn, req.user, vrId, req.body);
+      return getVendorReturn(conn, vrId);
+    });
+    res.json(vr);
   }),
 );
 

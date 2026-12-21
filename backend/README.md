@@ -20,10 +20,7 @@ npm start                     # or: npm run dev (auto-restart on file change)
 
 Health check: `GET /api/health` → `{ ok: true, db: true, mode: "mysql" }`.
 
-Default admin: `admin@bourani.com` / `Admin@123` (override with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`
-**before** running `npm run seed`). Demo users (after `seed:demo`), password `Password@123`:
-`warehouse@bourani.com`, `store.a@bourani.com` (Franchise A), `store.b@bourani.com` (Franchise B),
-`store.cs@bourani.com` (Company Store Salt Lake).
+Default admin: configured via `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` (no default password — must be a strong 10+ character password set in `.env` **before** running `npm run seed`). Demo seeding (`npm run seed:demo`) is strictly disabled in production and generates/reads its own password without hardcoding credentials.
 
 ## Run locally without installing MySQL
 
@@ -44,7 +41,7 @@ How it works (code in `src/localdb/`, used only when `DB_MODE=local`):
   private MySQL (`LOCAL_MYSQL_VERSION`, default `8.4.x`) on a random port. **The first run downloads a MySQL
   binary (about 100–200 MB)**. It is kept for later runs.
 - `db/schema.sql` is applied. Then the JSON snapshot in `backend/local-data/` (one `<table>.json` per table) is
-  loaded. If there is no snapshot yet, the base seed runs, so you can log in straight away as `admin@bourani.com` / `Admin@123`.
+  loaded. If there is no snapshot yet, the base seed runs (using `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` from `.env`).
 - Data is saved back to `local-data/` about 2 s after every successful write request, every 60 s if
   something changed, and on Ctrl+C (SIGINT/SIGTERM). Files are written atomically. Data is lost only if the
   process is killed hard less than 2 s after a write.
@@ -65,14 +62,18 @@ where connection details come from and adds the snapshot hook. The SQL code path
 | `PORT` | 4000 | |
 | `DB_MODE` | `mysql` | `local` = embedded dev DB (see above). Never use it on servers. |
 | `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` | 127.0.0.1, 3306, root, '', bourani | MySQL connection (ignored in local mode) |
-| `JWT_SECRET` | dev default | **Set a long random value in production** |
-| `JWT_EXPIRES_IN` | 12h | |
-| `CORS_ORIGIN` | http://localhost:3000 | Comma-separated list of allowed origins (`*` = any) |
-| `PUBLIC_API_URL` | http://localhost:4000/api | Public base URL **including `/api`**. Used for public invoice links. |
-| `INVOICE_LINK_SECRET` | JWT_SECRET | HMAC key for public invoice links |
-| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | empty | WhatsApp Cloud API. If either is empty, a `wa.me` share link is returned instead. |
-| `WHATSAPP_TEMPLATE_NAME`, `WHATSAPP_TEMPLATE_LANG` | empty, en | If a template is set, it is sent with a document header. If not, a plain document message is sent (this only works inside the 24 h customer window). |
-| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | admin@bourani.com / Admin@123 | |
+| `JWT_SECRET` | required in prod | **Set a long random value (>= 32 chars) in production** |
+| `JWT_EXPIRES_IN` | 12h | Legacy setting; sessions use `SESSION_TTL_HOURS` |
+| `SESSION_COOKIE_NAME`, `SESSION_TTL_HOURS` | `bourani_session`, 12 | HttpOnly revocable DB-backed session cookie |
+| `COOKIE_SECURE`, `COOKIE_SAMESITE` | true in prod, lax | Cookie security flags |
+| `TRUST_PROXY` | 1 | Reverse proxy trust setting |
+| `CORS_ORIGIN` | http://localhost:3000 | Comma-separated allowed origins (never `*` in production) |
+| `PUBLIC_API_URL` | http://localhost:4000/api | Public base URL **including `/api`**. Used for expiring public invoice links. |
+| `INVOICE_LINK_SECRET` | required | Separate HMAC key (>= 32 chars) for expiring public invoice links |
+| `INVOICE_LINK_TTL_DAYS` | 7 | Public invoice link expiry window in days (max 30) |
+| `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | empty | WhatsApp Cloud API. Auto-sent after billing when configured. |
+| `WHATSAPP_TEMPLATE_NAME`, `WHATSAPP_TEMPLATE_LANG` | `bourani_invoice_pdf`, en | Approved Meta template with DOCUMENT header (works outside 24h chat window). |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | admin@bourani.com / required | Strong password required on initial seed (no published default). |
 | `LOCAL_MYSQL_VERSION` | 8.4.x | Local mode only |
 
 ## Scripts
@@ -118,7 +119,7 @@ or `Item #12 is at Franchise A, not at Central Warehouse`. A request with proble
 | Dispatch challan | `CH/<YYMM>/<00001>` |
 | Sales invoice | `<LOCATION CODE>/<FY>/<000001>`, per location per financial year (April start, e.g. `FR01/26-27/000045`) |
 | Customer return | `SR/<YYMM>/<00001>` |
-| Credit note | `CN<YYMMDD><4 random chars>` |
+| Credit note | `CN<YYMMDD><12 random chars>` |
 | Vendor return | `VR/<YYMM>/<00001>` |
 | Vendor code | `V0001` |
 

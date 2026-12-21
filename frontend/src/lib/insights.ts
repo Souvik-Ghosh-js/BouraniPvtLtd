@@ -53,7 +53,7 @@ export interface DashboardData {
     month_qty: number;
     stock_qty: number;
     stock_value_mrp: number;
-    warehouse_stock_qty: number;
+    warehouse_stock_qty: number | null;
     warehouse_stock_value_cost: number | null;
     highlight: { today_sold: number; month_sold: number; in_stock: number };
   };
@@ -106,6 +106,20 @@ export interface Movement {
 export interface LedgerDetail {
   location: Location;
   slabs: StockSlabRow[];
+  credit_note_redemptions?: {
+    id: number;
+    credit_note_code: string;
+    sale_id: number;
+    invoice_no: string;
+    issued_location_id: number;
+    issued_location_name: string;
+    redeemed_location_id: number;
+    redeemed_location_name: string;
+    amount: number;
+    status: 'APPLIED' | 'REVERSED';
+    created_at: string;
+    reversed_at?: string | null;
+  }[];
   movements: { data: Movement[]; total: number; page: number; pageSize: number };
 }
 
@@ -120,15 +134,25 @@ export interface HistoryEvent {
   note?: string | null;
 }
 
-export interface ItemLookup extends ItemSummary {
+export interface ItemLookup extends Partial<Omit<ItemSummary, 'status'>> {
+  cross_branch?: boolean;
+  in_own_store?: boolean;
+  availability_total?: number;
+  availability_by_branch?: { location_id: number; location_name: string; location_type: LocationType; qty: number }[];
   unit_cost: number | null;
   vendor: Vendor | null;
   purchase: { id: number; purchase_no: string; vendor_invoice_no?: string | null; invoice_date?: string | null; created_at: string } | null;
   exchange_deadline: string | null;
   exchange_days_left: number | null;
-  age_days: number;
+  age_days?: number;
   history: HistoryEvent[];
-  status: ItemStatus;
+  status: ItemStatus | 'AT_OTHER_BRANCH';
+  price_slab_id: number;
+  slab_label: string;
+  category_code: 'S' | 'C';
+  category_name: string;
+  mrp: number;
+  is_highlight: boolean;
 }
 
 /* ------------------------------------------------------------ helpers */

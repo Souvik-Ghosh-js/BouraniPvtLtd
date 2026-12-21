@@ -65,8 +65,7 @@ cp .env.example .env.local       # NEXT_PUBLIC_API_URL=http://localhost:4000/api
 npm run dev                      # http://localhost:3000
 ```
 
-Logins: `admin@bourani.com / Admin@123`. With demo data you also get `warehouse@bourani.com`,
-`store.a@bourani.com` and `store.b@bourani.com` (password `Password@123`).
+Set `SEED_ADMIN_PASSWORD` (strong password, 10+ chars with uppercase, lowercase, digit, and symbol), `JWT_SECRET`, and `INVOICE_LINK_SECRET` in `backend/.env` before running seeds. Demo seeding (`npm run seed:demo`) is disabled in production and prints/uses its own password without hardcoding defaults.
 
 Reset local data: `npm run local:reset` in `backend/`.
 **On AWS, set `DB_MODE=mysql`** (the default), which switches local mode off completely.

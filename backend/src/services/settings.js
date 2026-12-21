@@ -1,5 +1,5 @@
 import { q } from '../db.js';
-import { whatsappEnabled } from '../config.js';
+import { config, whatsappEnabled } from '../config.js';
 
 export const SETTING_DEFAULTS = {
   company_name: 'Bourani Pvt. Ltd.',
@@ -10,6 +10,8 @@ export const SETTING_DEFAULTS = {
   dead_stock_days: 90,
   exchange_alert_days: 15,
   credit_note_validity_days: 180,
+  // Explicit policy: '1' = redeemable across all stores (with redeeming store tracked), '0' = issuing store only.
+  credit_note_cross_store_allowed: '1',
 };
 
 export const NUMERIC_SETTINGS = new Set(['dead_stock_days', 'exchange_alert_days', 'credit_note_validity_days']);
@@ -33,7 +35,12 @@ export async function getSettings(conn = null) {
 
 export async function getSettingsWithFlags(conn = null) {
   const s = await getSettings(conn);
-  return { ...s, whatsapp_enabled: whatsappEnabled() };
+  return {
+    ...s,
+    whatsapp_enabled: whatsappEnabled(),
+    whatsapp_template_name: config.whatsapp.templateName || null,
+    credit_note_cross_store_allowed: String(s.credit_note_cross_store_allowed) !== '0',
+  };
 }
 
 export async function updateSettings(patch, conn = null) {
@@ -70,5 +77,6 @@ export function metaSubset(s) {
     dead_stock_days: s.dead_stock_days,
     exchange_alert_days: s.exchange_alert_days,
     credit_note_validity_days: s.credit_note_validity_days,
+    credit_note_cross_store_allowed: String(s.credit_note_cross_store_allowed) !== '0',
   };
 }

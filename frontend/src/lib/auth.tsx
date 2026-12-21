@@ -1,14 +1,14 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { api, tokenStore } from './api';
+import { api } from './api';
 import type { Role, User } from './types';
 
 interface AuthCtx {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refresh: () => Promise<void>;
   hasRole: (...roles: Role[]) => boolean;
 }
@@ -20,15 +20,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    if (!tokenStore.get()) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
     try {
       setUser(await api.get<User>('/auth/me'));
     } catch {
-      tokenStore.clear();
       setUser(null);
     } finally {
       setLoading(false);
@@ -40,14 +34,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const login = async (email: string, password: string) => {
-    const res = await api.post<{ token: string; user: User }>('/auth/login', { email, password });
-    tokenStore.set(res.token);
+    const res = await api.post<{ user: User }>('/auth/login', { email, password });
     setUser(res.user);
     return res.user;
   };
 
-  const logout = () => {
-    tokenStore.clear();
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      /* ignore network failure during logout */
+    }
     setUser(null);
     window.location.href = '/login';
   };

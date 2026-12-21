@@ -64,6 +64,7 @@ export default function CreditNotesPage() {
                         <Th>Code</Th>
                         <Th>Customer</Th>
                         {!isStore && <Th>Location</Th>}
+                        {!isStore && <Th>Honoured at</Th>}
                         <Th>Invoice</Th>
                         <Th align="right">Amount</Th>
                         <Th align="right">Balance</Th>
@@ -80,6 +81,7 @@ export default function CreditNotesPage() {
                             {cn_.customer_phone && <div className="font-mono text-xs text-slate-500">{cn_.customer_phone}</div>}
                           </Td>
                           {!isStore && <Td>{cn_.location_name}</Td>}
+                          {!isStore && <Td className="text-slate-600">{cn_.redeemed_location_name || '—'}</Td>}
                           <Td className="font-mono text-xs">{cn_.sale_invoice_no || '—'}</Td>
                           <Td align="right">{inr(cn_.amount)}</Td>
                           <Td align="right" className={cn('font-semibold', Number(cn_.balance) > 0 ? 'text-slate-900' : 'text-slate-400')}>{inr(cn_.balance)}</Td>
@@ -128,7 +130,7 @@ function CheckCode() {
     <Card className="h-fit xl:sticky xl:top-20">
       <CardHeader title={<span className="flex items-center gap-2"><ScanSearch className="h-4 w-4 text-brand-700" />Check a code</span>} subtitle="Verify balance & validity before redeeming" />
       <div className="flex gap-2">
-        <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && check()} placeholder="CN261219AB12" className="font-mono uppercase" />
+        <Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && check()} placeholder="CN261219…" className="font-mono uppercase" />
         <Button onClick={check} loading={busy} disabled={!code.trim()}>Check</Button>
       </div>
       {err && <p className="mt-3 animate-fade rounded-lg border border-red-200/70 bg-red-50 px-3 py-2 text-[13px] text-red-700">{err}</p>}
@@ -143,12 +145,18 @@ function CheckCode() {
             <div className={cn('mt-1 text-[2.25rem] font-extrabold leading-none tracking-[-0.02em] tabular-nums', res.status === 'ACTIVE' ? 'text-emerald-700' : 'text-slate-400')}>{inr(res.balance, true)}</div>
           </div>
           <div className="mt-3 divide-y divide-slate-200/70">
-            <InfoRow label="Original amount">{inr(res.amount, true)}</InfoRow>
-            <InfoRow label="Customer">{[res.customer_name, res.customer_phone].filter(Boolean).join(' · ') || '—'}</InfoRow>
-            <InfoRow label="Issued at">{res.location_name}</InfoRow>
-            <InfoRow label="Issued on">{fmtDateTime(res.created_at)}</InfoRow>
+            {res.amount !== undefined && <InfoRow label="Original amount">{inr(res.amount, true)}</InfoRow>}
+            {(res.customer_name || res.customer_phone) && (
+              <InfoRow label="Customer">{[res.customer_name, res.customer_phone].filter(Boolean).join(' · ')}</InfoRow>
+            )}
+            {res.location_name && <InfoRow label="Issued at">{res.location_name}</InfoRow>}
+            {res.redeemed_location_name && <InfoRow label="Honoured at">{res.redeemed_location_name}</InfoRow>}
+            {res.created_at && <InfoRow label="Issued on">{fmtDateTime(res.created_at)}</InfoRow>}
             <InfoRow label="Valid till">{fmtDate(res.expires_at)}</InfoRow>
             {res.sale_invoice_no && <InfoRow label="Against invoice">{res.sale_invoice_no}</InfoRow>}
+            {res.customer_verification_required && !res.customer_phone && (
+              <InfoRow label="Verification">Customer mobile required at POS</InfoRow>
+            )}
           </div>
           <div className="mt-3 flex gap-2">
             <CopyButton text={res.code} label="Copy code" />

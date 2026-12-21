@@ -1,6 +1,6 @@
 export type Role = 'ADMIN' | 'WAREHOUSE' | 'STORE';
 export type LocationType = 'WAREHOUSE' | 'COMPANY_STORE' | 'FRANCHISE' | 'WHOLESALE';
-export type ItemStatus = 'IN_STOCK' | 'SOLD' | 'RETURNED_TO_VENDOR' | 'DAMAGED';
+export type ItemStatus = 'IN_STOCK' | 'SOLD' | 'RETURNED_TO_VENDOR' | 'DAMAGED' | 'WHOLESALE_DISPATCHED';
 export type PaymentMode = 'CASH' | 'UPI' | 'CARD' | 'CREDIT_NOTE';
 
 export interface Slab {
@@ -72,10 +72,10 @@ export interface ItemSummary {
   status: ItemStatus;
   location_id: number;
   location_name: string;
-  vendor_id: number;
-  vendor_name: string;
-  purchase_id: number;
-  purchase_no: string;
+  vendor_id: number | null;
+  vendor_name: string | null;
+  purchase_id: number | null;
+  purchase_no: string | null;
   received_at: string;
   last_moved_at: string;
 }
@@ -89,7 +89,9 @@ export interface Settings {
   dead_stock_days: number;
   exchange_alert_days: number;
   credit_note_validity_days: number;
+  credit_note_cross_store_allowed?: boolean;
   whatsapp_enabled?: boolean;
+  whatsapp_template_name?: string | null;
 }
 
 export interface Meta {
@@ -106,17 +108,38 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
-export interface CreditNote {
+export interface CreditNoteRedemption {
   id: number;
+  sale_id: number;
+  invoice_no: string;
+  issued_location_id: number;
+  issued_location_name: string;
+  redeemed_location_id: number;
+  redeemed_location_name: string;
+  amount: number;
+  status: 'APPLIED' | 'REVERSED';
+  created_at: string;
+  reversed_at?: string | null;
+}
+
+export interface CreditNote {
+  id?: number;
   code: string;
   customer_name?: string | null;
   customer_phone?: string | null;
-  location_id: number;
-  location_name: string;
-  amount: number;
+  location_id?: number;
+  location_name?: string;
+  redeemed_location_id?: number | null;
+  redeemed_location_name?: string | null;
+  redeemed_at?: string | null;
+  amount?: number;
   balance: number;
   status: 'ACTIVE' | 'REDEEMED' | 'EXPIRED' | 'CANCELLED';
   expires_at?: string | null;
-  created_at: string;
+  created_at?: string;
   sale_invoice_no?: string | null;
+  same_store?: boolean;
+  cross_store_allowed?: boolean;
+  customer_verification_required?: boolean;
+  redemptions?: CreditNoteRedemption[];
 }
